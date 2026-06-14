@@ -628,7 +628,7 @@ let zombieMeshes = [];        // aligned with liveZombies
 let containerMeshes = [];     // {c, mesh, base, searchedColor}
 let doorMeshes = [];          // {d, mesh}
 let camYaw = 0, camPitch = 0.85, camDist = 360;
-let floorTex, brickTex, woodTex, bookTex;
+let floorTex, wallTex, metalTex, shelfTex;
 const WALL_H = 95, DOOR_H = 80;
 const lm = (c) => new THREE.MeshLambertMaterial({ color: c });
 
@@ -640,31 +640,40 @@ function canvasTexture(draw, rx, ry) {
   return t;
 }
 function buildTextures() {
+  // clean white lab floor tiles
   floorTex = canvasTexture((x, n) => {
-    x.fillStyle = '#7e8a57'; x.fillRect(0, 0, n, n);
-    for (let i = 0; i < 50; i++) { x.fillStyle = `rgba(0,0,0,${Math.random() * 0.09})`; x.fillRect(Math.random() * n, Math.random() * n, 3, 3); }
-    x.strokeStyle = 'rgba(20,30,10,0.35)'; x.lineWidth = 3; x.strokeRect(0, 0, n, n);
+    x.fillStyle = '#eef1f4'; x.fillRect(0, 0, n, n);
+    for (let i = 0; i < 14; i++) { x.fillStyle = `rgba(120,140,160,${Math.random() * 0.05})`; x.fillRect(Math.random() * n, Math.random() * n, 4, 4); }
+    x.strokeStyle = 'rgba(150,165,180,0.55)'; x.lineWidth = 3; x.strokeRect(0, 0, n, n);
   }, COLS, ROWS);
-  brickTex = canvasTexture((x, n) => {
-    x.fillStyle = '#615b50'; x.fillRect(0, 0, n, n);
-    x.strokeStyle = 'rgba(0,0,0,0.32)'; x.lineWidth = 2;
-    for (let y = 0; y <= n; y += 16) { x.beginPath(); x.moveTo(0, y); x.lineTo(n, y); x.stroke();
-      const off = ((y / 16) % 2) ? 16 : 0;
-      for (let xx = off; xx <= n; xx += 32) { x.beginPath(); x.moveTo(xx, y); x.lineTo(xx, y + 16); x.stroke(); } }
-  }, 1.5, 1.5);
-  woodTex = canvasTexture((x, n) => {
-    x.fillStyle = '#8a5a2b'; x.fillRect(0, 0, n, n);
-    x.strokeStyle = 'rgba(60,35,12,0.5)'; x.lineWidth = 2;
-    for (let i = 6; i < n; i += 12) { x.beginPath(); x.moveTo(0, i); x.lineTo(n, i + 4); x.stroke(); }
+  // smooth painted lab wall panel with a wainscot rail (no cinder block)
+  wallTex = canvasTexture((x, n) => {
+    x.fillStyle = '#d8dee3'; x.fillRect(0, 0, n, n);
+    x.fillStyle = '#cdd4da'; x.fillRect(0, n * 0.62, n, n * 0.38);
+    x.strokeStyle = 'rgba(120,135,150,0.55)'; x.lineWidth = 2;
+    x.beginPath(); x.moveTo(0, n * 0.62); x.lineTo(n, n * 0.62); x.stroke();
+    x.strokeStyle = 'rgba(150,165,178,0.22)'; x.lineWidth = 1;
+    x.beginPath(); x.moveTo(n * 0.5, 0); x.lineTo(n * 0.5, n); x.stroke();
   });
-  bookTex = canvasTexture((x, n) => {
-    x.fillStyle = '#5b3d22'; x.fillRect(0, 0, n, n);
-    const cols = ['#b23b3b', '#c9a23b', '#3b6db2', '#4a9e58', '#9e4a8e', '#c97b3b'];
-    for (let shelf = 6; shelf < n; shelf += 18) {
-      let xx = 2;
-      while (xx < n - 4) { const w = 4 + Math.random() * 5; x.fillStyle = cols[(Math.random() * cols.length) | 0];
-        x.fillRect(xx, shelf, w, 14); xx += w + 1; }
-      x.fillStyle = '#3a2614'; x.fillRect(0, shelf + 14, n, 3);
+  // brushed stainless steel
+  metalTex = canvasTexture((x, n) => {
+    x.fillStyle = '#bcc3c9'; x.fillRect(0, 0, n, n);
+    for (let i = 0; i < n; i += 2) { x.strokeStyle = `rgba(255,255,255,${Math.random() * 0.12})`; x.beginPath(); x.moveTo(0, i); x.lineTo(n, i); x.stroke(); }
+  });
+  // lab shelving: metal back with rows of coloured reagent bottles
+  shelfTex = canvasTexture((x, n) => {
+    x.fillStyle = '#aab2ba'; x.fillRect(0, 0, n, n);
+    const liquids = ['#5bb6e8', '#5fd08a', '#e8c14b', '#e87b7b', '#9b7be8'];
+    for (let shelf = 15; shelf <= n; shelf += 17) {
+      x.fillStyle = '#828d96'; x.fillRect(0, shelf, n, 3);
+      let xx = 3;
+      while (xx < n - 6) {
+        const w = 5 + Math.random() * 4, h = 9 + Math.random() * 4;
+        x.fillStyle = liquids[(Math.random() * liquids.length) | 0];
+        x.fillRect(xx, shelf - h, w, h);
+        x.fillStyle = 'rgba(255,255,255,0.5)'; x.fillRect(xx + 1, shelf - h, 1, h);
+        xx += w + 3;
+      }
     }
   });
 }
@@ -683,15 +692,16 @@ function textSprite(text, px = 26) {
 }
 
 function makeHumanoid(skin, cloth, pants) {
+  // ~70 units tall — taller than the lab benches (which are ~46)
   const g = new THREE.Group();
-  const legGeo = new THREE.BoxGeometry(6, 16, 6);
-  const ll = new THREE.Mesh(legGeo, lm(pants)); ll.position.set(-4, 8, 0);
-  const rl = new THREE.Mesh(legGeo, lm(pants)); rl.position.set(4, 8, 0);
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(16, 18, 9), lm(cloth)); torso.position.set(0, 25, 0);
-  const armGeo = new THREE.BoxGeometry(5, 16, 5);
-  const la = new THREE.Mesh(armGeo, lm(cloth)); la.position.set(-10.5, 26, 0);
-  const ra = new THREE.Mesh(armGeo, lm(cloth)); ra.position.set(10.5, 26, 0);
-  const head = new THREE.Mesh(new THREE.BoxGeometry(11, 11, 11), lm(skin)); head.position.set(0, 40, 0);
+  const legGeo = new THREE.BoxGeometry(7, 30, 7);
+  const ll = new THREE.Mesh(legGeo, lm(pants)); ll.position.set(-5, 15, 0);
+  const rl = new THREE.Mesh(legGeo, lm(pants)); rl.position.set(5, 15, 0);
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(20, 26, 11), lm(cloth)); torso.position.set(0, 43, 0);
+  const armGeo = new THREE.BoxGeometry(6, 26, 6);
+  const la = new THREE.Mesh(armGeo, lm(cloth)); la.position.set(-13, 44, 0);
+  const ra = new THREE.Mesh(armGeo, lm(cloth)); ra.position.set(13, 44, 0);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(13, 13, 13), lm(skin)); head.position.set(0, 63, 0);
   g.add(ll, rl, torso, la, ra, head);
   g.traverse(o => { if (o.isMesh) o.castShadow = true; });
   g.userData = { ll, rl, la, ra, head, torso };
@@ -732,77 +742,74 @@ function makeFurniture(c) {
   let H = 60;
   const t = furnType(c);
 
-  if (t === 'crate') {
+  if (t === 'crate') {                                          // lab supply case (white/blue)
     H = c.label.toLowerCase().includes('supply') ? 54 : 44;
-    at(box(W * 0.9, H * 0.78, D * 0.9, 0x000000, woodTex), 0, H * 0.39, 0);
-    // corner posts + rims
-    const post = (x, z) => at(box(5, H, 5, 0x6e4a22), x, H / 2, z);
-    post(W / 2 - 4, D / 2 - 4); post(-W / 2 + 4, D / 2 - 4);
-    post(W / 2 - 4, -D / 2 + 4); post(-W / 2 + 4, -D / 2 + 4);
-    at(box(W * 0.96, 5, D * 0.96, 0x6e4a22), 0, H * 0.78, 0);   // top rim
-    at(box(W * 0.96, 5, D * 0.96, 0x6e4a22), 0, 4, 0);          // bottom rim
-    // liftable lid, hinged at back (-z)
-    const lp = new THREE.Group(); lp.position.set(0, H * 0.78 + 1, -D / 2 + 4); g.add(lp);
-    const lid = box(W * 0.96, 6, D * 0.92, 0x9c6a36, woodTex); lid.position.z = D / 2 - 4; lp.add(lid);
+    at(box(W * 0.92, H * 0.8, D * 0.92, 0xdce1e5), 0, H * 0.4, 0);   // moulded case body
+    at(box(W * 0.96, 4, D * 0.96, 0x9aa1a8), 0, 3, 0);              // metal base trim
+    at(box(7, 5, 3, 0x8a929a), -W * 0.22, H * 0.58, D / 2 - 1);     // latches
+    at(box(7, 5, 3, 0x8a929a),  W * 0.22, H * 0.58, D / 2 - 1);
+    const lp = new THREE.Group(); lp.position.set(0, H * 0.8, -D / 2 + 4); g.add(lp);
+    const lid = box(W * 0.96, 7, D * 0.92, 0x3f7fae); lid.position.z = D / 2 - 4; lp.add(lid); // blue lid
     hinges.push({ obj: lp, axis: 'x', openVal: -1.1 });
-  } else if (t === 'cabinet') {
+  } else if (t === 'cabinet') {                                  // white metal lab cabinet
     H = 86;
     const legs = [[W / 2 - 5, D / 2 - 5], [-W / 2 + 5, D / 2 - 5], [W / 2 - 5, -D / 2 + 5], [-W / 2 + 5, -D / 2 + 5]];
-    legs.forEach(([x, z]) => at(box(6, 10, 6, 0x4a3016), x, 5, z));
-    at(box(W * 0.92, H - 14, D * 0.92, 0x8a5a30), 0, (H - 14) / 2 + 10, 0);
-    at(box(W * 0.98, 7, D * 0.98, 0x744a26), 0, H - 3, 0);       // top
+    legs.forEach(([x, z]) => at(box(6, 10, 6, 0x8a929a), x, 5, z));
+    at(box(W * 0.92, H - 14, D * 0.92, 0xe4e8eb), 0, (H - 14) / 2 + 10, 0);
+    at(box(W * 0.98, 7, D * 0.98, 0xb9c0c7, metalTex), 0, H - 3, 0);  // steel top
     const dz = D / 2 - 1, dh = H - 26, dy = (H - 14) / 2 + 10;
-    const dl = hingedDoor(W * 0.43, dh, 3, 0x7d5230, -W * 0.02, dy, dz, 1.2);
-    const dr = hingedDoor(W * 0.43, dh, 3, 0x7d5230,  W * 0.02, dy, dz, 1.2);
-    at(box(3, 10, 4, 0x2a2a2a), -W * 0.06, dy, dz + 2);          // handles
-    at(box(3, 10, 4, 0x2a2a2a),  W * 0.06, dy, dz + 2);
-  } else if (t === 'locker') {
+    hingedDoor(W * 0.43, dh, 3, 0xeef1f3, -W * 0.02, dy, dz, 1.2);
+    hingedDoor(W * 0.43, dh, 3, 0xeef1f3,  W * 0.02, dy, dz, 1.2);
+    at(box(2.5, 18, 3, 0x8a929a), -W * 0.07, dy, dz + 2);          // steel bar handles
+    at(box(2.5, 18, 3, 0x8a929a),  W * 0.07, dy, dz + 2);
+  } else if (t === 'locker') {                                   // tall steel lab cabinet
     H = 86;
-    at(box(W * 0.9, H, D * 0.9, 0x6f7d50), 0, H / 2, 0);
+    at(box(W * 0.9, H, D * 0.9, 0xcfd5da), 0, H / 2, 0);
     const dz = D * 0.45, dy = H / 2;
-    hingedDoor(W * 0.82, H - 8, 3, 0x7c8a5b, -W * 0.41, dy, dz, 1.25);
-    for (let i = 0; i < 3; i++) at(box(W * 0.5, 2, 2, 0x3c4530), 0, H - 14 - i * 6, dz + 2); // vents
-    at(box(3, 14, 4, 0x2a2a2a), W * 0.3, dy, dz + 2);            // handle
-  } else if (t === 'safe') {
+    hingedDoor(W * 0.82, H - 8, 3, 0xdee3e7, -W * 0.41, dy, dz, 1.25);
+    at(box(W * 0.5, 6, 1.5, 0x6a7178), 0, H - 14, dz + 2);          // label holder
+    at(box(2.5, 16, 3, 0x8a929a), W * 0.3, dy, dz + 2);            // steel handle
+  } else if (t === 'safe') {                                     // secure sample cooler
     H = 62;
-    at(box(W * 0.88, H, D * 0.86, 0x6b7178), 0, H / 2, 0);
+    at(box(W * 0.88, H, D * 0.86, 0xe2e6e9), 0, H / 2, 0);
     const dz = D * 0.44;
-    const door = hingedDoor(W * 0.74, H * 0.8, 4, 0x7c848c, -W * 0.37, H / 2, dz, 1.1);
-    const dial = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 4, 16), lm(0x2c2f33));
+    const door = hingedDoor(W * 0.74, H * 0.8, 4, 0xd2d7db, -W * 0.37, H / 2, dz, 1.1);
+    const dial = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 4, 16), lm(0x8a929a));
     dial.rotation.x = Math.PI / 2; dial.position.set(W * 0.18, 0, 4); door.panel.add(dial);
-    const handle = box(4, 16, 4, 0x2c2f33); handle.position.set(W * 0.28, 0, 4); door.panel.add(handle);
-  } else if (t === 'server') {
+    const handle = box(4, 18, 4, 0x8a929a); handle.position.set(W * 0.28, 0, 4); door.panel.add(handle);
+  } else if (t === 'server') {                                   // lab equipment / analyser rack
     H = 96;
-    at(box(W * 0.85, H, D * 0.85, 0x2f3a44), 0, H / 2, 0);
+    at(box(W * 0.85, H, D * 0.85, 0x37424d), 0, H / 2, 0);
     const fz = D * 0.43;
     for (let i = 0; i < 6; i++) {
-      at(box(W * 0.7, 8, 3, 0x46535f), 0, 12 + i * 14, fz);
-      at(box(3, 3, 2, i % 2 ? 0x4ade80 : 0xff5a4d), W * 0.26, 12 + i * 14, fz + 1); // LEDs
+      at(box(W * 0.7, 8, 3, 0x536270), 0, 12 + i * 14, fz);
+      at(box(3, 3, 2, i % 2 ? 0x4ade80 : 0xff5a4d), W * 0.26, 12 + i * 14, fz + 1); // status LEDs
     }
-  } else if (t === 'desk' || t === 'readingdesk') {
+  } else if (t === 'desk' || t === 'readingdesk') {             // stainless steel lab bench
     H = 46;
-    at(box(W * 0.98, 6, D * 0.98, 0x8a5f33, woodTex), 0, H - 3, 0);          // top
+    at(box(W * 0.98, 6, D * 0.98, 0xc4ccd2, metalTex), 0, H - 3, 0); // steel worktop
     const legs = [[W / 2 - 5, D / 2 - 5], [-W / 2 + 5, D / 2 - 5], [W / 2 - 5, -D / 2 + 5], [-W / 2 + 5, -D / 2 + 5]];
-    legs.forEach(([x, z]) => at(box(5, H - 6, 5, 0x5f3f20), x, (H - 6) / 2, z));
-    at(box(W * 0.5, 12, 3, 0x744a26), 0, H - 14, D * 0.46);                  // drawer front
-    at(box(W * 0.18, 2.5, 3, 0x2a2a2a), 0, H - 14, D * 0.46 + 2);            // drawer handle
-    if (t === 'readingdesk') {                                              // open book on top
-      at(box(16, 2, 11, 0x6d4422), 0, H + 2, 0);
-      at(box(7, 2.4, 10, 0xf2ead2), -4, H + 3.4, 0);
-      at(box(7, 2.4, 10, 0xf2ead2),  4, H + 3.4, 0);
+    legs.forEach(([x, z]) => at(box(5, H - 6, 5, 0x8a929a), x, (H - 6) / 2, z));
+    at(box(W * 0.55, H - 14, D * 0.5, 0xe4e8eb), 0, (H - 6) / 2, -D * 0.18); // under-bench cabinet
+    at(box(W * 0.5, 12, 3, 0xd2d7db), 0, H - 14, D * 0.46);          // drawer front
+    at(box(W * 0.18, 2.5, 3, 0x8a929a), 0, H - 14, D * 0.46 + 2);    // drawer handle
+    if (t === 'readingdesk') {                                      // microscope + clipboard
+      at(box(6, 12, 6, 0x3a4048), -W * 0.18, H + 6, 0);             // scope stand
+      at(box(4, 8, 4, 0x2a2f35), -W * 0.18, H + 16, 3);             // scope head
+      at(box(13, 1.5, 10, 0x3f7fae), W * 0.12, H + 1, 0);           // clipboard
     }
-  } else if (t === 'toolbox') {
+  } else if (t === 'toolbox') {                                  // grey/blue lab kit case
     H = 32;
-    at(box(W * 0.8, H * 0.6, D * 0.8, 0xb23b2f), 0, H * 0.3, 0);
+    at(box(W * 0.8, H * 0.6, D * 0.8, 0x9aa1a8), 0, H * 0.3, 0);
     const lp = new THREE.Group(); lp.position.set(0, H * 0.6, -D * 0.4); g.add(lp);
-    const lid = box(W * 0.82, H * 0.3, D * 0.82, 0x962f24); lid.position.z = D * 0.4; lp.add(lid);
+    const lid = box(W * 0.82, H * 0.3, D * 0.82, 0x3f7fae); lid.position.z = D * 0.4; lp.add(lid);
     hinges.push({ obj: lp, axis: 'x', openVal: -1.0 });
-    at(box(W * 0.4, 3, 3, 0x2a2a2a), 0, H * 0.6 + H * 0.32, 0);             // handle bar
-    at(box(3, H * 0.3, 3, 0x2a2a2a), -W * 0.18, H * 0.6 + H * 0.16, 0);
-    at(box(3, H * 0.3, 3, 0x2a2a2a),  W * 0.18, H * 0.6 + H * 0.16, 0);
-  } else if (t === 'planter') {
+    at(box(W * 0.4, 3, 3, 0x6a7178), 0, H * 0.6 + H * 0.32, 0);     // handle bar
+    at(box(3, H * 0.3, 3, 0x6a7178), -W * 0.18, H * 0.6 + H * 0.16, 0);
+    at(box(3, H * 0.3, 3, 0x6a7178),  W * 0.18, H * 0.6 + H * 0.16, 0);
+  } else if (t === 'planter') {                                  // potted plant (lobby decor)
     H = 40;
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(W * 0.42, W * 0.32, H * 0.6, 16), lm(0xb5663b));
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(W * 0.42, W * 0.32, H * 0.6, 16), lm(0xd0d6db));
     pot.castShadow = true; at(pot, 0, H * 0.3, 0);
     const soil = new THREE.Mesh(new THREE.CylinderGeometry(W * 0.38, W * 0.38, 4, 16), lm(0x3a2a1a));
     at(soil, 0, H * 0.6, 0);
@@ -859,8 +866,8 @@ function isLocked(d) {
 
 function initThree() {
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x728aa6);
-  scene.fog = new THREE.Fog(0x728aa6, 800, 1600);
+  scene.background = new THREE.Color(0xdfe4e8);     // bright neutral interior
+  scene.fog = new THREE.Fog(0xdfe4e8, 1000, 1900);
   camera = new THREE.PerspectiveCamera(55, 800 / 600, 0.5, 6000);
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setSize(800, 600);
@@ -869,9 +876,9 @@ function initThree() {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   document.getElementById('three-mount').appendChild(renderer.domElement);
 
-  scene.add(new THREE.AmbientLight(0xffffff, 0.7));
-  scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x55502f, 0.55));
-  const sun = new THREE.DirectionalLight(0xfff1d4, 0.85);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.85));               // bright, even lab lighting
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xc8ccd0, 0.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.7);
   sun.position.set(280, 620, 180); sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -550, right: 550, top: 500, bottom: -500, near: 1, far: 1800 });
@@ -879,7 +886,7 @@ function initThree() {
 
   buildTextures();
   worldGroup = new THREE.Group(); scene.add(worldGroup);
-  playerGroup = makeHumanoid(0xe0ac69, 0x355e8a, 0x2c3038); scene.add(playerGroup);
+  playerGroup = makeHumanoid(0xe6b07a, 0xf2f4f6, 0x3a4048); scene.add(playerGroup);  // white lab coat
 }
 
 function clearGroup(g) {
@@ -905,7 +912,7 @@ function buildRoom3D() {
   worldGroup.add(floor);
 
   // walls
-  const wallMat = new THREE.MeshLambertMaterial({ map: brickTex });
+  const wallMat = new THREE.MeshLambertMaterial({ map: wallTex });
   const wallGeo = new THREE.BoxGeometry(TILE, WALL_H, TILE);
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
     if (rm.grid[r][c] === 1) {
@@ -945,9 +952,9 @@ function buildRoom3D() {
     containerMeshes.push({ c, group: g, check });
   }
 
-  // shelves — proper bookcases. These are thin in X and long in Z, so the BIG visible
-  // faces are the ±X sides: leave those open so the books show, and only frame the top,
-  // bottom and the two short Z-ends (the old version covered the books with side panels).
+  // shelves — metal lab storage racks. Thin in X, long in Z, so the BIG visible faces
+  // are the ±X sides: leave those open so the stocked shelves show, and only frame the
+  // top, bottom and the two short Z-ends.
   for (const sh of rm.shelves) {
     const H = 102, g = new THREE.Group();
     const bx = (w, h, d, col, tex, x, y, z, cast) => {
@@ -955,8 +962,8 @@ function buildRoom3D() {
         tex ? new THREE.MeshLambertMaterial({ map: tex }) : lm(col));
       m.castShadow = !!cast; m.receiveShadow = true; m.position.set(x, y, z); g.add(m);
     };
-    const frame = 0x6b4a2a;
-    bx(sh.w, H - 14, sh.h - 12, 0, bookTex, 0, H / 2, 0, true);     // book-filled interior (faces ±X)
+    const frame = 0x9aa1a8;                                          // brushed-metal frame
+    bx(sh.w, H - 14, sh.h - 12, 0, shelfTex, 0, H / 2, 0, true);    // stocked shelves (faces ±X)
     bx(sh.w + 1, 6, sh.h, frame, null, 0, H - 3, 0);               // top
     bx(sh.w + 1, 6, sh.h, frame, null, 0, 3, 0);                   // bottom
     bx(sh.w + 1, H, 6, frame, null, 0, H / 2, -sh.h / 2 + 3);       // back end cap
@@ -969,9 +976,9 @@ function buildRoom3D() {
 
   // zombies
   for (const z of liveZombies) {
-    const g = makeHumanoid(0x73ad55, 0x44512f, 0x3a3f25);
+    const g = makeHumanoid(0x73ad55, 0x9ba38c, 0x4a4f43);             // green skin, grimy lab coat
     g.userData.la.rotation.x = -1.2; g.userData.ra.rotation.x = -1.2;  // arms out
-    const stars = textSprite('💫', 22); stars.position.set(0, 52, 0); stars.visible = false;
+    const stars = textSprite('💫', 22); stars.position.set(0, 78, 0); stars.visible = false;
     g.add(stars); g.userData.stars = stars;
     g.userData.face = 0; g.userData.px = z.x; g.userData.pz = z.y;
     scene.add(g); zombieMeshes.push(g);
@@ -1034,7 +1041,7 @@ function syncWorld() {
 
 function updateCamera() {
   const tx = player.x + player.size / 2, tz = player.y + player.size / 2;
-  const ty = 30 + (player.onShelf ? 90 : 0);
+  const ty = 42 + (player.onShelf ? 95 : 0);
   const horiz = Math.cos(camPitch) * camDist, h = Math.sin(camPitch) * camDist;
   camera.position.set(tx + Math.sin(camYaw) * horiz, ty + h, tz + Math.cos(camYaw) * horiz);
   camera.lookAt(tx, ty, tz);
