@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LAB OF THE DEAD</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --accent: #58d68d;
+    --accent2: #4aa3ff;
+    --text: #e6edf3;
+    --muted: #8b949e;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, sans-serif;
+    height: 100%;
+  }
+  #wrap {
+    display: flex; flex-direction: column; align-items: center;
+    gap: 10px; padding: 16px;
+  }
+  h1 { margin: 4px 0 0; font-size: 22px; letter-spacing: 1px; }
+  h1 span { color: var(--accent); }
+  #subtitle { color: var(--muted); font-size: 13px; margin: 0 0 4px; }
+  #game-area { position: relative; }
+  canvas {
+    background: #1b2330;
+    border: 3px solid #30363d;
+    border-radius: 10px;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+    display: block;
+  }
+  /* Inventory + HUD */
+  #hud {
+    width: 800px; display: flex; justify-content: space-between;
+    align-items: center; background: var(--panel);
+    border: 1px solid #30363d; border-radius: 8px;
+    padding: 8px 14px; font-size: 14px;
+  }
+  #inventory { display: flex; gap: 10px; align-items: center; }
+  .slot {
+    background: #0d1117; border: 1px solid #30363d; border-radius: 6px;
+    padding: 4px 10px; font-size: 18px; min-width: 38px; text-align: center;
+  }
+  .slot.empty { opacity: 0.3; }
+  .slot svg { display: block; margin: -2px auto; }
+  .slot.note-chip { cursor: pointer; border-color: var(--accent2); }
+  .slot.note-chip:hover { background: #1b2a3d; }
+  #inventory .sep { width: 1px; height: 26px; background: #30363d; margin: 0 2px; }
+  #note-body { white-space: pre-line; }
+  #note-count { color: var(--accent2); font-size: 14px; font-weight: 600; min-height: 18px; }
+  #room-name { color: var(--accent2); font-weight: 600; }
+  #help {
+    width: 800px; color: var(--muted); font-size: 12.5px; line-height: 1.6;
+    background: var(--panel); border: 1px solid #30363d;
+    border-radius: 8px; padding: 10px 14px;
+  }
+  kbd {
+    background: #0d1117; border: 1px solid #30363d; border-bottom-width: 2px;
+    border-radius: 4px; padding: 1px 6px; font-size: 12px; color: var(--text);
+  }
+  /* Overlays drawn over canvas */
+  .overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    background: rgba(8,12,18,0.92); border-radius: 10px; gap: 16px; padding: 30px;
+  }
+  .overlay h2 { font-size: 34px; margin: 0; }
+  .overlay p { color: var(--muted); max-width: 520px; line-height: 1.6; margin: 0; }
+  .overlay button {
+    background: var(--accent); color: #06281a; border: none; font-weight: 700;
+    font-size: 16px; padding: 12px 26px; border-radius: 8px; cursor: pointer;
+  }
+  .overlay button:hover { filter: brightness(1.1); }
+  .hidden { display: none !important; }
+  /* Keypad */
+  #keypad-pad { display: grid; grid-template-columns: repeat(3, 64px); gap: 10px; }
+  #keypad-pad button {
+    background: #21262d; color: var(--text); font-size: 22px; padding: 14px 0;
+  }
+  #keypad-pad button:hover { background: #30363d; }
+  #keypad-display {
+    font-size: 30px; letter-spacing: 10px; background: #0d1117;
+    border: 1px solid #30363d; border-radius: 8px; padding: 10px 20px; min-width: 200px;
+  }
+  #keypad-msg { min-height: 20px; color: var(--accent2); font-size: 14px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <h1>🧟 LAB OF THE <span>DEAD</span></h1>
+  <p id="subtitle">Search every room, solve the puzzles, find the keys — and get out.</p>
+
+  <div id="hud">
+    <div>Room: <span id="room-name">—</span></div>
+    <div id="inventory"></div>
+  </div>
+
+  <div id="game-area">
+    <canvas id="game" width="800" height="600"></canvas>
+
+    <!-- Start screen -->
+    <div id="start-screen" class="overlay">
+      <h2>🧟 LAB OF THE DEAD</h2>
+      <p style="color:var(--accent); font-weight:600; margin:-4px 0 0;">By: Owen and Paul</p>
+      <p>A containment breach has loosed wandering zombies through the lab. From the
+         central <b>Lobby</b>, three rooms branch off — <b>Room 1</b> (north),
+         <b>Room 2</b> (east) and <b>Room 3</b> (south), each crawling with zombies and
+         hiding a key. Find all <b>3 keys</b> and the <b>crowbar</b>, then bring them
+         back to the <b>Spawn</b> room to open the exit. Zombies can't hurt you — but if
+         one catches you it drags you back. Climb a <b>bookshelf</b> 📚 to stay safe, or
+         swing the crowbar to daze them.</p>
+      <button id="start-btn">Start Game</button>
+    </div>
+
+    <!-- Keypad puzzle -->
+    <div id="keypad-screen" class="overlay hidden">
+      <h2>🔢 Locked Safe</h2>
+      <p>Enter the 3-digit code — tap the pad or type it on your keyboard.
+         (Find the code written somewhere in this room.) Press <b>Esc</b> or Cancel to go back.</p>
+      <div id="keypad-display">– – –</div>
+      <div id="keypad-pad"></div>
+      <div id="keypad-msg"></div>
+      <button id="keypad-close">Cancel</button>
+    </div>
+
+    <!-- Note reader -->
+    <div id="note-screen" class="overlay hidden">
+      <h2 id="note-title">📝 Note</h2>
+      <p id="note-body"></p>
+      <div id="note-count"></div>
+      <button id="note-close">Close</button>
+    </div>
+
+    <!-- Win screen -->
+    <div id="win-screen" class="overlay hidden">
+      <h2>🎉 You Escaped!</h2>
+      <p id="win-text">You unlocked the final exit and made it out of the lab. Well done!</p>
+      <p style="color:var(--accent); font-weight:600;">LAB OF THE DEAD — By: Owen and Paul</p>
+      <button id="win-btn">Play Again</button>
+    </div>
+  </div>
+
+  <div id="help">
+    <b>Controls:</b>
+    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> move &nbsp;•&nbsp;
+    <kbd>E</kbd> search / pick up / use door &nbsp;•&nbsp;
+    <kbd>Space</kbd> climb on / off a bookshelf &nbsp;•&nbsp;
+    <kbd>F</kbd> swing crowbar (after you find it) — dazes nearby zombies for 5s
+    <br>
+    <b>Goal:</b> Find <b>Key 1</b>, <b>Key 2</b>, <b>Key 3</b> and the <b>Crowbar</b>. Each door needs the right item.
+    <span id="hint" style="color:var(--accent)"></span>
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  Zombie Lab Escape — single-file 2D escape game
+// ============================================================
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const TILE = 40, COLS = 20, ROWS = 15;          // 800 x 600
+const W = COLS * TILE, H = ROWS * TILE;
+
+// ---- Game state -------------------------------------------------
+const game = {
+  state: 'start',            // start | play | keypad | note | win
+  roomIndex: 0,
+  inventory: new Set(),      // 'key1','key2','key3','crowbar'
+  notes: [],                 // collected notes: {label, text}
+  message: '',
+  msgTimer: 0,
+  activeSafe: null,          // container being keypad-solved
+};
+
+const player = { x: 0, y: 0, size: 26, speed: 2.7, dir: 'down', onShelf: false, swingCd: 0, swingTimer: 0 };
+const keys = {};             // held keys for movement
+
+// ---- Helpers ----------------------------------------------------
+function makeGrid() {
+  // 1 = wall, 0 = floor; solid border
+  const g = [];
+  for (let r = 0; r < ROWS; r++) {
+    const row = [];
+    for (let c = 0; c < COLS; c++) {
+      row.push((r === 0 || c === 0 || r === ROWS - 1 || c === COLS - 1) ? 1 : 0);
+    }
+    g.push(row);
+  }
+  return g;
+}
+// carve a 2-tile vertical door gap (left/right walls) at column c, rows r-1 & r
+function carve(g, c, r) { g[r][c] = 0; g[r - 1][c] = 0; }
+// carve a 2-tile horizontal door gap (top/bottom walls) at row r, columns c & c+1
+function carveH(g, r, c) { g[r][c] = 0; g[r][c + 1] = 0; }
+
+function flash(msg, secs = 2.6) { game.message = msg; game.msgTimer = secs * 60; }
+
+// ---- Room definitions ------------------------------------------
+// Each container: {x,y,w,h,label, searched, gives?, note?, safeCode?, locked?}
+//   gives: item id to add to inventory
+//   note:  string shown when searched (clue / flavor)
+//   safeCode: opens keypad; gives item on correct code
+// Doors: {x,y,w,h, to, entryX, entryY, needs?, label}
+//   needs: item id required; final door uses needs:'escape'
+// Shelves: {x,y,w,h}  (climbable + solid)
+// Zombies: {x,y} spawn points
+function px(c){ return c * TILE; }
+
+// Layout matches the hand-drawn map: a central LOBBY hub with SPAWN to the west and
+// Room 1 (north), Room 2 (east), Room 3 (south) branching off it. The final EXIT is
+// back in the Spawn room. Rooms 1/2/3 have zombies; Spawn & Lobby do not.
+//   Room indices: 0=Spawn, 1=Lobby, 2=Room 1, 3=Room 2, 4=Room 3
+function buildRooms() {
+  const rooms = [];
+  // Random 3-digit safe code, regenerated every reset; the note in Room 2 matches it.
+  const safeCode = String(Math.floor(Math.random() * 900) + 100);
+
+  // ---------- 0: SPAWN (west of lobby) — start here, holds the final exit ----------
+  (function () {
+    const g = makeGrid();
+    carve(g, COLS - 1, 7);                 // east door -> Lobby
+    carveH(g, ROWS - 1, 3);                // south-left gap -> Exit
+    rooms.push({
+      name: 'Spawn',
+      grid: g,
+      containers: [
+        { x: px(3), y: px(3), w: 70, h: 50, label: 'Desk',
+          note: 'A scrawled note: "3 keys are hidden in the rooms off the Lobby. Bring them back HERE to open the exit. Grab the crowbar too — it pries crates and dazes zombies."' },
+        { x: px(14), y: px(3), w: 60, h: 60, label: 'Locker', gives: null,
+          note: 'Lab Journal, Day 1: A sealed specimen crate arrived for Room 3. Dr. Okafor said to leave it shut. Of course, someone didn\'t.',
+          noteLabel: 'Journal — Day 1' },
+      ],
+      shelves: [],
+      zombies: [],
+      doors: [
+        { x: px(19), y: px(6), w: TILE, h: TILE * 2, to: 1, entryX: px(2), entryY: px(7),
+          label: 'Door to Lobby' },
+        { x: px(3), y: px(14), w: TILE * 2, h: TILE, to: -1, needs: 'escape',
+          label: 'EXIT (needs 3 keys)' },
+      ],
+      start: { x: px(3), y: px(7) },
+    });
+  })();
+
+  // ---------- 1: LOBBY (central hub) — 4 doors, no zombies ----------
+  (function () {
+    const g = makeGrid();
+    g[7][0] = 0; g[6][0] = 0;              // west door -> Spawn
+    carveH(g, 0, 9);                       // north door -> Room 1
+    carve(g, COLS - 1, 7);                 // east door -> Room 2
+    carveH(g, ROWS - 1, 9);               // south door -> Room 3
+    rooms.push({
+      name: 'Lobby',
+      grid: g,
+      containers: [
+        { x: px(3), y: px(3), w: 70, h: 55, label: 'Reception Desk',
+          note: 'A facility map: Room 1 (north) is open. Room 2 (east) needs Key 1. Room 3 (south) needs Key 2.' },
+        { x: px(15), y: px(10), w: 60, h: 60, label: 'Planter', gives: null },
+      ],
+      shelves: [],
+      zombies: [],
+      doors: [
+        { x: 0, y: px(6), w: TILE, h: TILE * 2, to: 0, entryX: px(16), entryY: px(7),
+          label: 'Back to Spawn' },
+        { x: px(9), y: 0, w: TILE * 2, h: TILE, to: 2, entryX: px(9), entryY: px(11),
+          label: 'Room 1 (north)' },
+        { x: px(19), y: px(6), w: TILE, h: TILE * 2, to: 3, entryX: px(2), entryY: px(7),
+          needs: 'key1', label: 'Room 2 — Locked (Key 1)' },
+        { x: px(9), y: px(14), w: TILE * 2, h: TILE, to: 4, entryX: px(9), entryY: px(2),
+          needs: 'key2', label: 'Room 3 — Locked (Key 2)' },
+      ],
+      start: { x: px(2), y: px(7) },
+    });
+  })();
+
+  // ---------- 2: ROOM 1 (north) — Key 1 hidden in boxes ----------
+  (function () {
+    const g = makeGrid();
+    carveH(g, ROWS - 1, 9);               // south door -> Lobby
+    rooms.push({
+      name: 'Room 1',
+      grid: g,
+      containers: [
+        { x: px(4), y: px(3), w: 60, h: 60, label: 'Box', gives: null,
+          note: 'Lab Journal, Day 2: Two researchers came in looking grey and groaning. I locked the wing and scattered the key cards so they couldn\'t wander out.',
+          noteLabel: 'Journal — Day 2' },
+        { x: px(7), y: px(3), w: 60, h: 60, label: 'Box', gives: 'key1' },   // KEY 1
+        { x: px(11), y: px(3), w: 60, h: 60, label: 'Box', gives: null,
+          note: 'Lab Journal, Day 3: Good news — they can\'t climb. If one corners you, hop onto a bookshelf. They\'ll shuffle around confused until you come back down.',
+          noteLabel: 'Journal — Day 3' },
+        { x: px(14), y: px(3), w: 60, h: 60, label: 'Box', gives: null },
+        { x: px(15), y: px(10), w: 60, h: 60, label: 'Cabinet',
+          note: 'Taped inside: "Room 2 holds the crowbar AND Key 2 — locked in a safe."' },
+      ],
+      shelves: [ { x: px(3), y: px(7), w: TILE, h: TILE * 3 } ],
+      zombies: [ { x: px(12), y: px(7) } ],
+      doors: [
+        { x: px(9), y: px(14), w: TILE * 2, h: TILE, to: 1, entryX: px(9), entryY: px(2),
+          label: 'Back to Lobby' },
+      ],
+      start: { x: px(9), y: px(11) },
+    });
+  })();
+
+  // ---------- 3: ROOM 2 (east) — Crowbar + Key 2 (keypad safe) ----------
+  (function () {
+    const g = makeGrid();
+    g[7][0] = 0; g[6][0] = 0;             // west door -> Lobby
+    rooms.push({
+      name: 'Room 2',
+      grid: g,
+      containers: [
+        { x: px(5), y: px(3), w: 60, h: 60, label: 'Server Rack',
+          note: `A sticky note on the monitor reads: "Safe code = ${safeCode[0]} - ${safeCode[1]} - ${safeCode[2]}".` },
+        { x: px(14), y: px(3), w: 60, h: 60, label: 'Cabinet', gives: 'crowbar' },     // CROWBAR
+        { x: px(14), y: px(10), w: 70, h: 60, label: 'Safe', safeCode: safeCode, gives: 'key2' }, // KEY 2
+        { x: px(9), y: px(3), w: 60, h: 60, label: 'Toolbox', gives: null,
+          note: 'Lab Journal, Day 4: This crowbar pops open supply crates AND gives a wobbler a solid bonk — a five-second nap, then they\'re after you again.',
+          noteLabel: 'Journal — Day 4' },
+      ],
+      shelves: [
+        { x: px(3), y: px(10), w: TILE, h: TILE * 3 },
+        { x: px(16), y: px(3), w: TILE, h: TILE * 3 },
+      ],
+      zombies: [ { x: px(8), y: px(7) }, { x: px(12), y: px(5) } ],
+      doors: [
+        { x: 0, y: px(6), w: TILE, h: TILE * 2, to: 1, entryX: px(16), entryY: px(7),
+          label: 'Back to Lobby' },
+      ],
+      start: { x: px(2), y: px(7) },
+    });
+  })();
+
+  // ---------- 4: ROOM 3 (south) — Key 3 in a crate you pry with the crowbar ----------
+  (function () {
+    const g = makeGrid();
+    carveH(g, 0, 9);                       // north door -> Lobby
+    rooms.push({
+      name: 'Room 3',
+      grid: g,
+      containers: [
+        { x: px(4), y: px(10), w: 60, h: 60, label: 'Locker', gives: null,
+          note: 'Lab Journal, Day 5: Power keeps flickering. The lobby doors only open with the right key card. Stay quiet, keep moving.',
+          noteLabel: 'Journal — Day 5' },
+        { x: px(6), y: px(4), w: 60, h: 60, label: 'Locker', gives: null,
+          note: 'Final entry: All three keys open the exit back in Spawn. Find them, hide when you must, and GET OUT. — Dr. O',
+          noteLabel: 'Journal — Final Entry' },
+        { x: px(10), y: px(9), w: 70, h: 60, label: 'Supply Crate', gives: 'key3',
+          needsItem: 'crowbar' },                                                       // KEY 3
+        { x: px(14), y: px(4), w: 60, h: 60, label: 'Locker', gives: null },
+      ],
+      shelves: [
+        { x: px(3), y: px(4), w: TILE, h: TILE * 3 },
+        { x: px(16), y: px(8), w: TILE, h: TILE * 4 },
+      ],
+      zombies: [ { x: px(6), y: px(9) }, { x: px(12), y: px(8) }, { x: px(15), y: px(5) } ],
+      doors: [
+        { x: px(9), y: 0, w: TILE * 2, h: TILE, to: 1, entryX: px(9), entryY: px(11),
+          label: 'Back to Lobby' },
+      ],
+      start: { x: px(9), y: px(2) },
+    });
+  })();
+
+  return rooms;
+}
+
+let ROOMS = buildRooms();
+function room() { return ROOMS[game.roomIndex]; }
+
+// ---- Collision -------------------------------------------------
+function isWallAt(px_, py_) {
+  const c = Math.floor(px_ / TILE), r = Math.floor(py_ / TILE);
+  if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return true;
+  return room().grid[r][c] === 1;
+}
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+function solidsInRoom() {
+  // containers + shelves block movement
+  return [...room().containers, ...room().shelves];
+}
+function canStand(nx, ny) {
+  const s = player.size;
+  // check four corners against walls
+  const corners = [[nx, ny], [nx + s, ny], [nx, ny + s], [nx + s, ny + s]];
+  for (const [cx, cy] of corners) if (isWallAt(cx, cy)) return false;
+  // check solid furniture (allow standing if currently climbed shelf — handled by caller)
+  const me = { x: nx, y: ny, w: s, h: s };
+  for (const obj of solidsInRoom()) {
+    if (player.onShelf && room().shelves.includes(obj)) continue; // we're on it
+    if (rectsOverlap(me, obj)) return false;
+  }
+  return true;
+}
+
+// ---- Interactions ----------------------------------------------
+function nearestInteractable() {
+  const reach = 18;
+  const me = { x: player.x - reach, y: player.y - reach, w: player.size + reach * 2, h: player.size + reach * 2 };
+  let best = null, bestKind = null, bestD = 1e9;
+  const center = { x: player.x + player.size / 2, y: player.y + player.size / 2 };
+  function consider(obj, kind) {
+    if (!rectsOverlap(me, obj)) return;
+    const ox = obj.x + obj.w / 2, oy = obj.y + obj.h / 2;
+    const d = (ox - center.x) ** 2 + (oy - center.y) ** 2;
+    if (d < bestD) { bestD = d; best = obj; bestKind = kind; }
+  }
+  room().containers.forEach(o => consider(o, 'container'));
+  room().doors.forEach(o => consider(o, 'door'));
+  return best ? { obj: best, kind: bestKind } : null;
+}
+
+const ITEM_NAMES = { key1: 'Key 1', key2: 'Key 2', key3: 'Key 3', crowbar: 'Crowbar' };
+
+function interact() {
+  const hit = nearestInteractable();
+  if (!hit) return;
+  if (hit.kind === 'container') {
+    const c = hit.obj;
+    if (c.safeCode && !c.searched) { openKeypad(c); return; }
+    if (c.searched) { flash(`The ${c.label} is empty.`); return; }
+    if (c.needsItem && !game.inventory.has(c.needsItem)) {
+      flash(`🔒 The ${c.label} is sealed shut — you need the ${ITEM_NAMES[c.needsItem]} to pry it open.`, 3);
+      return;
+    }
+    c.searched = true;
+    if (c.needsItem === 'crowbar') flash('🪛 You pry the crate open!', 1.4);
+    if (c.gives) {
+      game.inventory.add(c.gives);
+      flash(`🎉 You found the ${ITEM_NAMES[c.gives]}!`, 3);
+    } else if (c.note) {
+      let idx = game.notes.findIndex(n => n.text === c.note);
+      if (idx < 0) { game.notes.push({ label: c.noteLabel || c.label, text: c.note }); idx = game.notes.length - 1; }
+      renderHUD();
+      openNote(idx, true);     // pop up the note with a 10s auto-dismiss countdown
+      return;
+    } else {
+      flash(`The ${c.label} is empty.`);
+    }
+    renderHUD();
+  } else if (hit.kind === 'door') {
+    useDoor(hit.obj);
+  }
+}
+
+function useDoor(d) {
+  if (d.needs === 'escape') {
+    if (game.inventory.has('key1') && game.inventory.has('key2') && game.inventory.has('key3')) {
+      winGame();
+    } else {
+      const have = ['key1','key2','key3'].filter(k => game.inventory.has(k)).length;
+      flash(`🔒 The final exit needs all 3 keys. You have ${have}/3.`, 3);
+    }
+    return;
+  }
+  if (d.needs && !game.inventory.has(d.needs)) {
+    flash(`🔒 ${d.label} — you need the ${ITEM_NAMES[d.needs]}.`, 3);
+    return;
+  }
+  // success
+  if (d.needs === 'crowbar') flash('🪛 You pry the door open!', 1.6);
+  player.onShelf = false;
+  game.roomIndex = d.to;
+  player.x = d.entryX; player.y = d.entryY;
+  spawnZombies();
+  renderHUD();
+}
+
+// ---- Zombies ---------------------------------------------------
+let liveZombies = [];
+const ZOMBIE_RATIO = 0.6; // zombies move at 3/5 of the player's speed
+function spawnZombies() {
+  const spd = player.speed * ZOMBIE_RATIO;
+  liveZombies = room().zombies.map(z => ({ x: z.x, y: z.y, size: 28, speed: spd, dazed: 0,
+    wx: 0, wy: 0, wanderTimer: 0 }));
+}
+function zombieCanStand(nx, ny, z) {
+  const corners = [[nx, ny], [nx + z.size, ny], [nx, ny + z.size], [nx + z.size, ny + z.size]];
+  for (const [cx, cy] of corners) if (isWallAt(cx, cy)) return false;
+  const me = { x: nx, y: ny, w: z.size, h: z.size };
+  for (const obj of solidsInRoom()) if (rectsOverlap(me, obj)) return false;
+  return true;
+}
+function updateZombies() {
+  const px_ = player.x, py_ = player.y;
+  for (const z of liveZombies) {
+    // dazed zombies hold still and can't catch you
+    if (z.dazed > 0) { z.dazed--; continue; }
+    // while you're hidden on a shelf, they lose track of you and wander aimlessly
+    if (player.onShelf) {
+      if (z.wanderTimer <= 0) {
+        const ang = Math.random() * Math.PI * 2;
+        z.wx = Math.cos(ang); z.wy = Math.sin(ang);
+        z.wanderTimer = 40 + Math.floor(Math.random() * 70);
+      }
+      z.wanderTimer--;
+      const wspd = z.speed * 0.55;       // a slow, shuffling wander
+      if (zombieCanStand(z.x + z.wx * wspd, z.y, z)) z.x += z.wx * wspd; else z.wx = -z.wx;
+      if (zombieCanStand(z.x, z.y + z.wy * wspd, z)) z.y += z.wy * wspd; else z.wy = -z.wy;
+      continue;                          // no catching while you're safe up top
+    }
+    // normalized direction so diagonal movement isn't faster than straight
+    const ddx = px_ - z.x, ddy = py_ - z.y;
+    const dist = Math.hypot(ddx, ddy) || 1;
+    const vx = (ddx / dist) * z.speed, vy = (ddy / dist) * z.speed;
+    if (zombieCanStand(z.x + vx, z.y, z)) z.x += vx;
+    if (zombieCanStand(z.x, z.y + vy, z)) z.y += vy;
+    // catch check — require real contact, not just touching bounding boxes
+    const pcx = player.x + player.size / 2, pcy = player.y + player.size / 2;
+    const zcx = z.x + z.size / 2, zcy = z.y + z.size / 2;
+    if (Math.hypot(pcx - zcx, pcy - zcy) < 20) caught();
+  }
+}
+function caught() {
+  flash('😱 A zombie caught you and dragged you back!', 2.4);
+  player.x = room().start.x; player.y = room().start.y;
+  player.onShelf = false;
+  spawnZombies();
+}
+
+// ---- Update / movement -----------------------------------------
+function update() {
+  // auto-dismiss countdown for a freshly-found note
+  if (game.state === 'note' && game.noteAuto) {
+    game.noteTimer--;
+    updateNoteCountdown();
+    if (game.noteTimer <= 0) closeNote();
+  }
+  if (game.state !== 'play') return;
+  if (game.msgTimer > 0) game.msgTimer--;
+  if (player.swingCd > 0) player.swingCd--;
+  if (player.swingTimer > 0) player.swingTimer--;
+
+  if (!player.onShelf) {
+    let dx = 0, dy = 0;
+    if (keys['arrowup'] || keys['w']) { dy -= 1; player.dir = 'up'; }
+    if (keys['arrowdown'] || keys['s']) { dy += 1; player.dir = 'down'; }
+    if (keys['arrowleft'] || keys['a']) { dx -= 1; player.dir = 'left'; }
+    if (keys['arrowright'] || keys['d']) { dx += 1; player.dir = 'right'; }
+    if (dx && dy) { dx *= 0.707; dy *= 0.707; }
+    const nx = player.x + dx * player.speed;
+    const ny = player.y + dy * player.speed;
+    if (canStand(nx, player.y)) player.x = nx;
+    if (canStand(player.x, ny)) player.y = ny;
+  }
+  updateZombies();
+}
+
+// ---- Climbing --------------------------------------------------
+function toggleClimb() {
+  if (player.onShelf) { player.onShelf = false; flash('You climb down.', 1.2); return; }
+  // must be adjacent to a shelf
+  const me = { x: player.x - 8, y: player.y - 8, w: player.size + 16, h: player.size + 16 };
+  for (const sh of room().shelves) {
+    if (rectsOverlap(me, sh)) { player.onShelf = true; flash('📚 You climb up — safe for now!', 1.6); return; }
+  }
+  flash('Stand next to a bookshelf 📚 to climb.', 1.6);
+}
+
+// ---- Crowbar swing ---------------------------------------------
+const DAZE_FRAMES = 5 * 60;   // 5 seconds at 60fps
+function swing() {
+  if (!game.inventory.has('crowbar')) { flash('You need the Crowbar to fight back.', 1.6); return; }
+  if (player.onShelf) { flash("You can't swing from up on the shelf.", 1.4); return; }
+  if (player.swingCd > 0) return;       // brief cooldown so it isn't spammed
+  player.swingCd = 22; player.swingTimer = 12;
+  const pcx = player.x + player.size / 2, pcy = player.y + player.size / 2;
+  let hit = 0;
+  for (const z of liveZombies) {
+    const zcx = z.x + z.size / 2, zcy = z.y + z.size / 2;
+    if (Math.hypot(pcx - zcx, pcy - zcy) < 58) { z.dazed = DAZE_FRAMES; hit++; }
+  }
+  flash(hit ? `🪛 WHACK! Dazed ${hit} zombie${hit > 1 ? 's' : ''} for 5 seconds!`
+            : '🪛 You swing the crowbar — nothing in reach.', 1.6);
+}
+
+// ---- Rendering -------------------------------------------------
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  const rm = room();
+  // floor + walls
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (rm.grid[r][c] === 1) {
+        ctx.fillStyle = '#2b3445';
+        ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+        ctx.fillStyle = '#222a38';
+        ctx.fillRect(c * TILE + 2, r * TILE + 2, TILE - 4, TILE - 4);
+      } else {
+        ctx.fillStyle = ((r + c) % 2 === 0) ? '#1d2634' : '#212b3a';
+        ctx.fillRect(c * TILE, r * TILE, TILE, TILE);
+      }
+    }
+  }
+
+  // doors
+  for (const d of rm.doors) {
+    const locked = d.needs && !(d.needs === 'escape'
+      ? game.inventory.has('key1') && game.inventory.has('key2') && game.inventory.has('key3')
+      : game.inventory.has(d.needs));
+    ctx.fillStyle = d.needs === 'escape' ? '#2e7d32' : (locked ? '#5a3d2b' : '#3d5a3d');
+    ctx.fillRect(d.x, d.y, d.w, d.h);
+    ctx.font = '22px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(locked ? '🔒' : '🚪', d.x + d.w / 2, d.y + d.h / 2);
+  }
+
+  // containers
+  for (const c of rm.containers) {
+    ctx.fillStyle = c.searched ? '#3a4150' : '#6d5a3a';
+    roundRect(c.x, c.y, c.w, c.h, 6);
+    ctx.fill();
+    ctx.font = '24px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const icon = c.safeCode ? '🔐' : (c.note ? '🗄️' : '📦');
+    ctx.fillText(icon, c.x + c.w / 2, c.y + c.h / 2);
+    label(c.label, c.x + c.w / 2, c.y - 6);
+  }
+
+  // shelves
+  for (const sh of rm.shelves) {
+    ctx.fillStyle = '#7b5e3b';
+    roundRect(sh.x, sh.y, sh.w, sh.h, 5); ctx.fill();
+    ctx.font = '22px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let yy = sh.y + 18; yy < sh.y + sh.h; yy += TILE)
+      for (let xx = sh.x + TILE / 2; xx < sh.x + sh.w; xx += TILE)
+        ctx.fillText('📚', xx, yy);
+  }
+
+  // zombies
+  for (const z of liveZombies) {
+    const zcx = z.x + z.size / 2, zcy = z.y + z.size / 2;
+    ctx.save();
+    if (z.dazed > 0) ctx.globalAlpha = 0.55;
+    ctx.font = '26px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('🧟', zcx, zcy);
+    ctx.restore();
+    if (z.dazed > 0) {
+      ctx.font = '16px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('💫', zcx, z.y - 6);
+      // shrinking daze timer bar
+      const t = z.dazed / DAZE_FRAMES;
+      ctx.fillStyle = '#f0c419';
+      ctx.fillRect(zcx - 14, z.y + z.size + 2, 28 * t, 3);
+    }
+  }
+
+  // player
+  ctx.save();
+  if (player.onShelf) {
+    ctx.globalAlpha = 0.95;
+    ctx.font = '30px serif';
+  } else {
+    ctx.font = '28px serif';
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const py_ = player.onShelf ? player.y - 10 : player.y;
+  ctx.fillText('🧑‍🔬', player.x + player.size / 2, py_ + player.size / 2);
+  if (player.onShelf) {
+    ctx.font = '14px serif';
+    ctx.fillText('🛡️', player.x + player.size / 2, py_ - 8);
+  }
+  // crowbar swing burst
+  if (player.swingTimer > 0) {
+    ctx.globalAlpha = player.swingTimer / 12;
+    ctx.font = '34px serif';
+    ctx.fillText('💥', player.x + player.size / 2 + 18, py_ + player.size / 2);
+  }
+  ctx.restore();
+
+  // interaction prompt
+  const hit = nearestInteractable();
+  if (hit && game.state === 'play') {
+    let txt = '';
+    if (hit.kind === 'container') {
+      const c = hit.obj;
+      txt = c.safeCode && !c.searched ? '[E] Try the safe'
+          : c.searched ? '[E] (empty)'
+          : '[E] Search ' + c.label;
+    } else {
+      txt = '[E] ' + hit.obj.label;
+    }
+    const o = hit.obj;
+    promptBubble(txt, o.x + o.w / 2, o.y - 22);
+  }
+
+  // message banner
+  if (game.msgTimer > 0 && game.message) {
+    ctx.fillStyle = 'rgba(0,0,0,0.72)';
+    const tw = Math.min(720, ctx.measureText(game.message).width + 40);
+    ctx.fillRect(W / 2 - tw / 2, H - 56, tw, 40);
+    ctx.fillStyle = '#fff'; ctx.font = '15px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    wrapText(game.message, W / 2, H - 36, 700);
+  }
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+function label(t, x, y) {
+  ctx.fillStyle = '#9fb0c3'; ctx.font = '11px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  ctx.fillText(t, x, y);
+}
+function promptBubble(t, x, y) {
+  ctx.font = '13px "Segoe UI", sans-serif';
+  const w = ctx.measureText(t).width + 16;
+  ctx.fillStyle = 'rgba(74,163,255,0.95)';
+  roundRect(x - w / 2, y - 11, w, 22, 6); ctx.fill();
+  ctx.fillStyle = '#06182b';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(t, x, y);
+}
+function wrapText(text, cx, cy, maxW) {
+  const words = text.split(' '); let line = '', y = cy;
+  const lines = [];
+  for (const w of words) {
+    if (ctx.measureText(line + w).width > maxW && line) { lines.push(line); line = w + ' '; }
+    else line += w + ' ';
+  }
+  lines.push(line);
+  const startY = cy - (lines.length - 1) * 9;
+  lines.forEach((l, i) => ctx.fillText(l.trim(), cx, startY + i * 18));
+}
+
+// ---- HUD --------------------------------------------------------
+// Custom crowbar icon (angled steel bar with a goose-neck hooked claw) — the 🪛
+// emoji is actually a screwdriver, so we draw a real pry bar instead.
+const CROWBAR_SVG = `<svg viewBox="0 0 32 32" width="24" height="24" xmlns="http://www.w3.org/2000/svg">
+  <g fill="none" stroke="#b3bcc8" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 28 L22 11"/>
+    <path d="M22 11 q4.5 -6 8.5 -2.5 q2.5 2.5 -0.5 6"/>
+  </g>
+  <path d="M8 28 l-3.5 2.3" stroke="#b3bcc8" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M30.5 9 l-3 -1.2" stroke="#0d1117" stroke-width="2"/>
+  <path d="M8.5 27.5 L21.5 11" stroke="#dfe5ec" stroke-width="1.4" stroke-linecap="round"/>
+</svg>`;
+
+function renderHUD() {
+  document.getElementById('room-name').textContent = room().name;
+  const inv = document.getElementById('inventory');
+  const items = [
+    { id: 'key1', icon: '🔑' }, { id: 'key2', icon: '🔑' },
+    { id: 'key3', icon: '🔑' }, { id: 'crowbar', svg: CROWBAR_SVG },
+  ];
+  inv.innerHTML = '';
+  for (const it of items) {
+    const has = game.inventory.has(it.id);
+    const div = document.createElement('div');
+    div.className = 'slot' + (has ? '' : ' empty');
+    if (has && it.svg) div.innerHTML = it.svg;
+    else div.textContent = has ? it.icon : '·';
+    div.title = ITEM_NAMES[it.id];
+    inv.appendChild(div);
+  }
+  // collected notes — clickable chips you can re-read anytime
+  if (game.notes.length) {
+    const sep = document.createElement('div');
+    sep.className = 'sep';
+    inv.appendChild(sep);
+    game.notes.forEach((n, i) => {
+      const div = document.createElement('div');
+      div.className = 'slot note-chip';
+      div.textContent = '📝';
+      div.title = 'Read note: ' + n.label;
+      div.onclick = () => openNote(i);
+      inv.appendChild(div);
+    });
+  }
+}
+
+// ---- Note reader -----------------------------------------------
+const NOTE_AUTO_FRAMES = 10 * 60;   // 10 seconds
+function openNote(i, auto) {
+  const n = game.notes[i];
+  if (!n) return;
+  game.state = 'note';
+  game.noteAuto = !!auto;
+  game.noteTimer = NOTE_AUTO_FRAMES;
+  document.getElementById('note-title').textContent = '📝 ' + n.label;
+  document.getElementById('note-body').textContent = n.text;
+  updateNoteCountdown();
+  document.getElementById('note-screen').classList.remove('hidden');
+}
+function updateNoteCountdown() {
+  const el = document.getElementById('note-count');
+  if (game.noteAuto) {
+    el.textContent = `Closing in ${Math.ceil(game.noteTimer / 60)}s  —  press Space to dismiss`;
+    el.style.display = '';
+  } else {
+    el.style.display = 'none';
+  }
+}
+function closeNote() {
+  game.state = 'play';
+  game.noteAuto = false;
+  document.getElementById('note-screen').classList.add('hidden');
+}
+
+// ---- Keypad puzzle ---------------------------------------------
+let keypadEntry = '';
+function openKeypad(safe) {
+  game.state = 'keypad'; game.activeSafe = safe; keypadEntry = '';
+  document.getElementById('keypad-msg').textContent = '';
+  updateKeypadDisplay();
+  document.getElementById('keypad-screen').classList.remove('hidden');
+}
+function closeKeypad() {
+  game.state = 'play'; game.activeSafe = null;
+  document.getElementById('keypad-screen').classList.add('hidden');
+}
+function updateKeypadDisplay() {
+  const d = (keypadEntry + '   ').slice(0, 3).split('').map(c => c === ' ' ? '–' : c).join(' ');
+  document.getElementById('keypad-display').textContent = d;
+}
+function keypadPress(n) {
+  if (keypadEntry.length < 3) keypadEntry += n;
+  updateKeypadDisplay();
+  if (keypadEntry.length === 3) {
+    const safe = game.activeSafe;
+    if (keypadEntry === safe.safeCode) {
+      safe.searched = true;
+      game.inventory.add(safe.gives);
+      renderHUD();
+      document.getElementById('keypad-msg').textContent = '✅ Unlocked!';
+      setTimeout(() => { closeKeypad(); flash(`🎉 You found the ${ITEM_NAMES[safe.gives]}!`, 3); }, 700);
+    } else {
+      document.getElementById('keypad-msg').textContent = '❌ Wrong code. Try again.';
+      keypadEntry = '';
+      setTimeout(updateKeypadDisplay, 600);
+    }
+  }
+}
+
+// build keypad buttons
+(function () {
+  const pad = document.getElementById('keypad-pad');
+  ['1','2','3','4','5','6','7','8','9','⌫','0','OK'].forEach(k => {
+    const b = document.createElement('button');
+    b.textContent = k;
+    b.onclick = () => {
+      if (k === '⌫') { keypadEntry = keypadEntry.slice(0, -1); updateKeypadDisplay(); }
+      else if (k === 'OK') { /* auto-checks at 3 digits */ }
+      else keypadPress(k);
+    };
+    pad.appendChild(b);
+  });
+})();
+
+// ---- Win / restart ---------------------------------------------
+function winGame() {
+  game.state = 'win';
+  document.getElementById('win-screen').classList.remove('hidden');
+}
+function restart() {
+  ROOMS = buildRooms();
+  game.roomIndex = 0;
+  game.inventory = new Set();
+  game.notes = [];
+  game.message = ''; game.msgTimer = 0;
+  player.onShelf = false;
+  player.x = room().start.x; player.y = room().start.y;
+  spawnZombies();
+  renderHUD();
+  game.state = 'play';
+}
+
+// ---- Input ------------------------------------------------------
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  // Note reader: Space / Esc / E dismisses it.
+  if (game.state === 'note') {
+    if (k === ' ' || k === 'escape' || k === 'e') { closeNote(); e.preventDefault(); }
+    return;
+  }
+  // Keypad mode: let the player type the code on the keyboard, too.
+  if (game.state === 'keypad') {
+    if (/^[0-9]$/.test(e.key)) { keypadPress(e.key); e.preventDefault(); }
+    else if (k === 'backspace') { keypadEntry = keypadEntry.slice(0, -1); updateKeypadDisplay(); e.preventDefault(); }
+    else if (k === 'escape') { closeKeypad(); e.preventDefault(); }
+    return;
+  }
+  if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k)) e.preventDefault();
+  keys[k] = true;
+  if (game.state !== 'play') return;
+  if (k === 'e') interact();
+  if (k === ' ') toggleClimb();
+  if (k === 'f') swing();
+});
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+document.getElementById('start-btn').onclick = () => {
+  document.getElementById('start-screen').classList.add('hidden');
+  restart();
+};
+document.getElementById('win-btn').onclick = () => {
+  document.getElementById('win-screen').classList.add('hidden');
+  restart();
+};
+document.getElementById('keypad-close').onclick = closeKeypad;
+document.getElementById('note-close').onclick = closeNote;
+
+// ---- Main loop --------------------------------------------------
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+renderHUD();
+loop();
+</script>
+</body>
+</html>

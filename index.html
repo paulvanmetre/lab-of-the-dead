@@ -1,0 +1,1252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LAB OF THE DEAD</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --accent: #58d68d;
+    --accent2: #4aa3ff;
+    --text: #e6edf3;
+    --muted: #8b949e;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI", system-ui, sans-serif;
+    height: 100%;
+  }
+  #wrap {
+    display: flex; flex-direction: column; align-items: center;
+    gap: 10px; padding: 16px;
+  }
+  h1 { margin: 4px 0 0; font-size: 22px; letter-spacing: 1px; }
+  h1 span { color: var(--accent); }
+  #subtitle { color: var(--muted); font-size: 13px; margin: 0 0 4px; }
+  #game-area { position: relative; width: 800px; height: 600px; }
+  #three-mount {
+    width: 800px; height: 600px;
+    border: 3px solid #30363d; border-radius: 10px; overflow: hidden;
+    box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+  }
+  #three-mount canvas { display: block; }
+  /* in-world DOM overlays */
+  #prompt3d {
+    position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%);
+    background: rgba(74,163,255,0.95); color: #06182b; font-weight: 600;
+    font-size: 14px; padding: 5px 14px; border-radius: 7px; pointer-events: none;
+    white-space: nowrap;
+  }
+  #msg {
+    position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+    max-width: 700px; background: rgba(0,0,0,0.74); color: #fff;
+    font-size: 14.5px; padding: 9px 18px; border-radius: 8px; text-align: center;
+    pointer-events: none;
+  }
+  #cam-hint {
+    position: absolute; right: 10px; top: 10px;
+    background: rgba(0,0,0,0.45); color: #cdd6e0; font-size: 11px;
+    padding: 4px 9px; border-radius: 6px; pointer-events: none;
+  }
+  /* Inventory + HUD */
+  #hud {
+    width: 800px; display: flex; justify-content: space-between;
+    align-items: center; background: var(--panel);
+    border: 1px solid #30363d; border-radius: 8px;
+    padding: 8px 14px; font-size: 14px;
+  }
+  #inventory { display: flex; gap: 10px; align-items: center; }
+  .slot {
+    background: #0d1117; border: 1px solid #30363d; border-radius: 6px;
+    padding: 4px 10px; font-size: 18px; min-width: 38px; text-align: center;
+  }
+  .slot.empty { opacity: 0.3; }
+  .slot svg { display: block; margin: -2px auto; }
+  .slot.note-chip { cursor: pointer; border-color: var(--accent2); }
+  .slot.note-chip:hover { background: #1b2a3d; }
+  #inventory .sep { width: 1px; height: 26px; background: #30363d; margin: 0 2px; }
+  #note-body { white-space: pre-line; }
+  #note-count { color: var(--accent2); font-size: 14px; font-weight: 600; min-height: 18px; }
+  #room-name { color: var(--accent2); font-weight: 600; }
+  #help {
+    width: 800px; color: var(--muted); font-size: 12.5px; line-height: 1.6;
+    background: var(--panel); border: 1px solid #30363d;
+    border-radius: 8px; padding: 10px 14px;
+  }
+  kbd {
+    background: #0d1117; border: 1px solid #30363d; border-bottom-width: 2px;
+    border-radius: 4px; padding: 1px 6px; font-size: 12px; color: var(--text);
+  }
+  /* Overlays drawn over canvas */
+  .overlay {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    background: rgba(8,12,18,0.92); border-radius: 10px; gap: 16px; padding: 30px;
+  }
+  .overlay h2 { font-size: 34px; margin: 0; }
+  .overlay p { color: var(--muted); max-width: 520px; line-height: 1.6; margin: 0; }
+  .overlay button {
+    background: var(--accent); color: #06281a; border: none; font-weight: 700;
+    font-size: 16px; padding: 12px 26px; border-radius: 8px; cursor: pointer;
+  }
+  .overlay button:hover { filter: brightness(1.1); }
+  .hidden { display: none !important; }
+  /* Keypad */
+  #keypad-pad { display: grid; grid-template-columns: repeat(3, 64px); gap: 10px; }
+  #keypad-pad button {
+    background: #21262d; color: var(--text); font-size: 22px; padding: 14px 0;
+  }
+  #keypad-pad button:hover { background: #30363d; }
+  #keypad-display {
+    font-size: 30px; letter-spacing: 10px; background: #0d1117;
+    border: 1px solid #30363d; border-radius: 8px; padding: 10px 20px; min-width: 200px;
+  }
+  #keypad-msg { min-height: 20px; color: var(--accent2); font-size: 14px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="wrap">
+  <h1>🧟 LAB OF THE <span>DEAD</span></h1>
+  <p id="subtitle">Search every room, solve the puzzles, find the keys — and get out.</p>
+
+  <div id="hud">
+    <div>Room: <span id="room-name">—</span></div>
+    <div id="inventory"></div>
+  </div>
+
+  <div id="game-area">
+    <div id="three-mount"></div>
+    <div id="prompt3d" class="hidden"></div>
+    <div id="msg" class="hidden"></div>
+    <div id="cam-hint">◀ ▶ rotate&nbsp;&nbsp;▲ ▼ tilt camera</div>
+
+    <!-- Start screen -->
+    <div id="start-screen" class="overlay">
+      <h2>🧟 LAB OF THE DEAD</h2>
+      <p style="color:var(--accent); font-weight:600; margin:-4px 0 0;">By: Owen and Paul</p>
+      <p>A containment breach has loosed wandering zombies through the lab. From the
+         central <b>Lobby</b>, three rooms branch off — <b>Room 1</b> (north),
+         <b>Room 2</b> (east) and <b>Room 3</b> (south), each crawling with zombies and
+         hiding a key. Find all <b>3 keys</b> and the <b>crowbar</b>, then bring them
+         back to the <b>Spawn</b> room to open the exit. Zombies can't hurt you — but if
+         one catches you it drags you back. Climb a <b>bookshelf</b> 📚 to stay safe, or
+         swing the crowbar to daze them.</p>
+      <button id="start-btn">Start Game</button>
+    </div>
+
+    <!-- Keypad puzzle -->
+    <div id="keypad-screen" class="overlay hidden">
+      <h2>🔢 Locked Safe</h2>
+      <p>Enter the 3-digit code — tap the pad or type it on your keyboard.
+         (Find the code written somewhere in this room.) Press <b>Esc</b> or Cancel to go back.</p>
+      <div id="keypad-display">– – –</div>
+      <div id="keypad-pad"></div>
+      <div id="keypad-msg"></div>
+      <button id="keypad-close">Cancel</button>
+    </div>
+
+    <!-- Note reader -->
+    <div id="note-screen" class="overlay hidden">
+      <h2 id="note-title">📝 Note</h2>
+      <p id="note-body"></p>
+      <div id="note-count"></div>
+      <button id="note-close">Close</button>
+    </div>
+
+    <!-- Win screen -->
+    <div id="win-screen" class="overlay hidden">
+      <h2>🎉 You Escaped!</h2>
+      <p id="win-text">You unlocked the final exit and made it out of the lab. Well done!</p>
+      <p style="color:var(--accent); font-weight:600;">LAB OF THE DEAD — By: Owen and Paul</p>
+      <button id="win-btn">Play Again</button>
+    </div>
+  </div>
+
+  <div id="help">
+    <b>Controls:</b>
+    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move &nbsp;•&nbsp;
+    <kbd>←</kbd><kbd>→</kbd> rotate camera, <kbd>↑</kbd><kbd>↓</kbd> tilt &nbsp;•&nbsp;
+    <kbd>E</kbd> search / pick up / use door &nbsp;•&nbsp;
+    <kbd>Space</kbd> climb on / off a bookshelf &nbsp;•&nbsp;
+    <kbd>F</kbd> swing crowbar (after you find it) — dazes nearby zombies for 5s
+    <br>
+    <b>Goal:</b> Find <b>Key 1</b>, <b>Key 2</b>, <b>Key 3</b> and the <b>Crowbar</b>. Each door needs the right item.
+    <span id="hint" style="color:var(--accent)"></span>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+// ============================================================
+//  LAB OF THE DEAD — single-file 3D escape game (RuneScape-style)
+// ============================================================
+const TILE = 40, COLS = 20, ROWS = 15;          // world is 800 x 600 units
+const W = COLS * TILE, H = ROWS * TILE;
+
+// ---- Game state -------------------------------------------------
+const game = {
+  state: 'start',            // start | play | keypad | note | win
+  roomIndex: 0,
+  inventory: new Set(),      // 'key1','key2','key3','crowbar'
+  notes: [],                 // collected notes: {label, text}
+  message: '',
+  msgTimer: 0,
+  activeSafe: null,          // container being keypad-solved
+};
+
+const player = { x: 0, y: 0, size: 26, speed: 2.7, dir: 'down', onShelf: false, swingCd: 0, swingTimer: 0,
+  faceAngle: 0, walkPhase: 0 };
+const keys = {};             // held keys for movement
+
+// ---- Helpers ----------------------------------------------------
+function makeGrid() {
+  // 1 = wall, 0 = floor; solid border
+  const g = [];
+  for (let r = 0; r < ROWS; r++) {
+    const row = [];
+    for (let c = 0; c < COLS; c++) {
+      row.push((r === 0 || c === 0 || r === ROWS - 1 || c === COLS - 1) ? 1 : 0);
+    }
+    g.push(row);
+  }
+  return g;
+}
+// carve a 2-tile vertical door gap (left/right walls) at column c, rows r-1 & r
+function carve(g, c, r) { g[r][c] = 0; g[r - 1][c] = 0; }
+// carve a 2-tile horizontal door gap (top/bottom walls) at row r, columns c & c+1
+function carveH(g, r, c) { g[r][c] = 0; g[r][c + 1] = 0; }
+
+function flash(msg, secs = 2.6) { game.message = msg; game.msgTimer = secs * 60; }
+
+// ---- Room definitions ------------------------------------------
+// Each container: {x,y,w,h,label, searched, gives?, note?, safeCode?, locked?}
+//   gives: item id to add to inventory
+//   note:  string shown when searched (clue / flavor)
+//   safeCode: opens keypad; gives item on correct code
+// Doors: {x,y,w,h, to, entryX, entryY, needs?, label}
+//   needs: item id required; final door uses needs:'escape'
+// Shelves: {x,y,w,h}  (climbable + solid)
+// Zombies: {x,y} spawn points
+function px(c){ return c * TILE; }
+
+// Layout matches the hand-drawn map: a central LOBBY hub with SPAWN to the west and
+// Room 1 (north), Room 2 (east), Room 3 (south) branching off it. The final EXIT is
+// back in the Spawn room. Rooms 1/2/3 have zombies; Spawn & Lobby do not.
+//   Room indices: 0=Spawn, 1=Lobby, 2=Room 1, 3=Room 2, 4=Room 3
+function buildRooms() {
+  const rooms = [];
+  // Random 3-digit safe code, regenerated every reset; the note in Room 2 matches it.
+  const safeCode = String(Math.floor(Math.random() * 900) + 100);
+
+  // ---------- 0: SPAWN (west of lobby) — start here, holds the final exit ----------
+  (function () {
+    const g = makeGrid();
+    carve(g, COLS - 1, 7);                 // east door -> Lobby
+    carveH(g, ROWS - 1, 3);                // south-left gap -> Exit
+    rooms.push({
+      name: 'Spawn',
+      grid: g,
+      containers: [
+        { x: px(3), y: px(3), w: 70, h: 50, label: 'Desk',
+          note: 'A scrawled note: "3 keys are hidden in the rooms off the Lobby. Bring them back HERE to open the exit. Grab the crowbar too — it pries crates and dazes zombies."' },
+        { x: px(14), y: px(3), w: 60, h: 60, label: 'Locker', gives: null,
+          note: 'Lab Journal, Day 1: A sealed specimen crate arrived for Room 3. Dr. Okafor said to leave it shut. Of course, someone didn\'t.',
+          noteLabel: 'Journal — Day 1' },
+      ],
+      shelves: [],
+      zombies: [],
+      doors: [
+        { x: px(19), y: px(6), w: TILE, h: TILE * 2, to: 1, entryX: px(2), entryY: px(7),
+          label: 'Door to Lobby' },
+        { x: px(3), y: px(14), w: TILE * 2, h: TILE, to: -1, needs: 'escape',
+          label: 'EXIT (needs 3 keys)' },
+      ],
+      start: { x: px(3), y: px(7) },
+    });
+  })();
+
+  // ---------- 1: LOBBY (central hub) — 4 doors, no zombies ----------
+  (function () {
+    const g = makeGrid();
+    g[7][0] = 0; g[6][0] = 0;              // west door -> Spawn
+    carveH(g, 0, 9);                       // north door -> Room 1
+    carve(g, COLS - 1, 7);                 // east door -> Room 2
+    carveH(g, ROWS - 1, 9);               // south door -> Room 3
+    rooms.push({
+      name: 'Lobby',
+      grid: g,
+      containers: [
+        { x: px(3), y: px(3), w: 70, h: 55, label: 'Reception Desk',
+          note: 'A facility map: Room 1 (north) is open. Room 2 (east) needs Key 1. Room 3 (south) needs Key 2.' },
+        { x: px(15), y: px(10), w: 60, h: 60, label: 'Planter', gives: null },
+      ],
+      shelves: [],
+      zombies: [],
+      doors: [
+        { x: 0, y: px(6), w: TILE, h: TILE * 2, to: 0, entryX: px(16), entryY: px(7),
+          label: 'Back to Spawn' },
+        { x: px(9), y: 0, w: TILE * 2, h: TILE, to: 2, entryX: px(9), entryY: px(11),
+          label: 'Room 1 (north)' },
+        { x: px(19), y: px(6), w: TILE, h: TILE * 2, to: 3, entryX: px(2), entryY: px(7),
+          needs: 'key1', label: 'Room 2 — Locked (Key 1)' },
+        { x: px(9), y: px(14), w: TILE * 2, h: TILE, to: 4, entryX: px(9), entryY: px(2),
+          needs: 'key2', label: 'Room 3 — Locked (Key 2)' },
+      ],
+      start: { x: px(2), y: px(7) },
+    });
+  })();
+
+  // ---------- 2: ROOM 1 (north) — Key 1 hidden in boxes ----------
+  (function () {
+    const g = makeGrid();
+    carveH(g, ROWS - 1, 9);               // south door -> Lobby
+    rooms.push({
+      name: 'Room 1',
+      grid: g,
+      containers: [
+        { x: px(4), y: px(3), w: 60, h: 60, label: 'Box', gives: null,
+          note: 'Lab Journal, Day 2: Two researchers came in looking grey and groaning. I locked the wing and scattered the key cards so they couldn\'t wander out.',
+          noteLabel: 'Journal — Day 2' },
+        { x: px(7), y: px(3), w: 60, h: 60, label: 'Box', gives: 'key1' },   // KEY 1
+        { x: px(11), y: px(3), w: 60, h: 60, label: 'Box', gives: null,
+          note: 'Lab Journal, Day 3: Good news — they can\'t climb. If one corners you, hop onto a bookshelf. They\'ll shuffle around confused until you come back down.',
+          noteLabel: 'Journal — Day 3' },
+        { x: px(14), y: px(3), w: 60, h: 60, label: 'Box', gives: null },
+        { x: px(15), y: px(10), w: 60, h: 60, label: 'Cabinet',
+          note: 'Taped inside: "Room 2 holds the crowbar AND Key 2 — locked in a safe."' },
+      ],
+      shelves: [ { x: px(3), y: px(7), w: TILE, h: TILE * 3 } ],
+      zombies: [ { x: px(12), y: px(7) } ],
+      doors: [
+        { x: px(9), y: px(14), w: TILE * 2, h: TILE, to: 1, entryX: px(9), entryY: px(2),
+          label: 'Back to Lobby' },
+      ],
+      start: { x: px(9), y: px(11) },
+    });
+  })();
+
+  // ---------- 3: ROOM 2 (east) — Crowbar + Key 2 (keypad safe) ----------
+  (function () {
+    const g = makeGrid();
+    g[7][0] = 0; g[6][0] = 0;             // west door -> Lobby
+    rooms.push({
+      name: 'Room 2',
+      grid: g,
+      containers: [
+        { x: px(5), y: px(3), w: 60, h: 60, label: 'Server Rack',
+          note: `A sticky note on the monitor reads: "Safe code = ${safeCode[0]} - ${safeCode[1]} - ${safeCode[2]}".` },
+        { x: px(14), y: px(3), w: 60, h: 60, label: 'Cabinet', gives: 'crowbar' },     // CROWBAR
+        { x: px(14), y: px(10), w: 70, h: 60, label: 'Safe', safeCode: safeCode, gives: 'key2' }, // KEY 2
+        { x: px(9), y: px(3), w: 60, h: 60, label: 'Toolbox', gives: null,
+          note: 'Lab Journal, Day 4: This crowbar pops open supply crates AND gives a wobbler a solid bonk — a five-second nap, then they\'re after you again.',
+          noteLabel: 'Journal — Day 4' },
+      ],
+      shelves: [
+        { x: px(3), y: px(10), w: TILE, h: TILE * 3 },
+        { x: px(16), y: px(3), w: TILE, h: TILE * 3 },
+      ],
+      zombies: [ { x: px(8), y: px(7) }, { x: px(12), y: px(5) } ],
+      doors: [
+        { x: 0, y: px(6), w: TILE, h: TILE * 2, to: 1, entryX: px(16), entryY: px(7),
+          label: 'Back to Lobby' },
+      ],
+      start: { x: px(2), y: px(7) },
+    });
+  })();
+
+  // ---------- 4: ROOM 3 (south) — Key 3 in a crate you pry with the crowbar ----------
+  (function () {
+    const g = makeGrid();
+    carveH(g, 0, 9);                       // north door -> Lobby
+    rooms.push({
+      name: 'Room 3',
+      grid: g,
+      containers: [
+        { x: px(4), y: px(10), w: 60, h: 60, label: 'Locker', gives: null,
+          note: 'Lab Journal, Day 5: Power keeps flickering. The lobby doors only open with the right key card. Stay quiet, keep moving.',
+          noteLabel: 'Journal — Day 5' },
+        { x: px(6), y: px(4), w: 60, h: 60, label: 'Locker', gives: null,
+          note: 'Final entry: All three keys open the exit back in Spawn. Find them, hide when you must, and GET OUT. — Dr. O',
+          noteLabel: 'Journal — Final Entry' },
+        { x: px(10), y: px(9), w: 70, h: 60, label: 'Supply Crate', gives: 'key3',
+          needsItem: 'crowbar' },                                                       // KEY 3
+        { x: px(14), y: px(4), w: 60, h: 60, label: 'Locker', gives: null },
+      ],
+      shelves: [
+        { x: px(3), y: px(4), w: TILE, h: TILE * 3 },
+        { x: px(16), y: px(8), w: TILE, h: TILE * 4 },
+      ],
+      zombies: [ { x: px(6), y: px(9) }, { x: px(12), y: px(8) }, { x: px(15), y: px(5) } ],
+      doors: [
+        { x: px(9), y: 0, w: TILE * 2, h: TILE, to: 1, entryX: px(9), entryY: px(11),
+          label: 'Back to Lobby' },
+      ],
+      start: { x: px(9), y: px(2) },
+    });
+  })();
+
+  return rooms;
+}
+
+let ROOMS = buildRooms();
+function room() { return ROOMS[game.roomIndex]; }
+
+// ---- Collision -------------------------------------------------
+function isWallAt(px_, py_) {
+  const c = Math.floor(px_ / TILE), r = Math.floor(py_ / TILE);
+  if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return true;
+  return room().grid[r][c] === 1;
+}
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+function solidsInRoom() {
+  // containers + shelves block movement
+  return [...room().containers, ...room().shelves];
+}
+function canStand(nx, ny) {
+  const s = player.size;
+  // check four corners against walls
+  const corners = [[nx, ny], [nx + s, ny], [nx, ny + s], [nx + s, ny + s]];
+  for (const [cx, cy] of corners) if (isWallAt(cx, cy)) return false;
+  // check solid furniture (allow standing if currently climbed shelf — handled by caller)
+  const me = { x: nx, y: ny, w: s, h: s };
+  for (const obj of solidsInRoom()) {
+    if (player.onShelf && room().shelves.includes(obj)) continue; // we're on it
+    if (rectsOverlap(me, obj)) return false;
+  }
+  return true;
+}
+
+// ---- Interactions ----------------------------------------------
+function nearestInteractable() {
+  const reach = 18;
+  const me = { x: player.x - reach, y: player.y - reach, w: player.size + reach * 2, h: player.size + reach * 2 };
+  let best = null, bestKind = null, bestD = 1e9;
+  const center = { x: player.x + player.size / 2, y: player.y + player.size / 2 };
+  function consider(obj, kind) {
+    if (!rectsOverlap(me, obj)) return;
+    const ox = obj.x + obj.w / 2, oy = obj.y + obj.h / 2;
+    const d = (ox - center.x) ** 2 + (oy - center.y) ** 2;
+    if (d < bestD) { bestD = d; best = obj; bestKind = kind; }
+  }
+  room().containers.forEach(o => consider(o, 'container'));
+  room().doors.forEach(o => consider(o, 'door'));
+  return best ? { obj: best, kind: bestKind } : null;
+}
+
+const ITEM_NAMES = { key1: 'Key 1', key2: 'Key 2', key3: 'Key 3', crowbar: 'Crowbar' };
+
+function interact() {
+  const hit = nearestInteractable();
+  if (!hit) return;
+  if (hit.kind === 'container') {
+    const c = hit.obj;
+    if (c.safeCode && !c.searched) { openKeypad(c); return; }
+    if (c.searched) { flash(`The ${c.label} is empty.`); return; }
+    if (c.needsItem && !game.inventory.has(c.needsItem)) {
+      flash(`🔒 The ${c.label} is sealed shut — you need the ${ITEM_NAMES[c.needsItem]} to pry it open.`, 3);
+      return;
+    }
+    c.searched = true;
+    if (c.needsItem === 'crowbar') flash('🪛 You pry the crate open!', 1.4);
+    if (c.gives) {
+      game.inventory.add(c.gives);
+      flash(`🎉 You found the ${ITEM_NAMES[c.gives]}!`, 3);
+    } else if (c.note) {
+      let idx = game.notes.findIndex(n => n.text === c.note);
+      if (idx < 0) { game.notes.push({ label: c.noteLabel || c.label, text: c.note }); idx = game.notes.length - 1; }
+      renderHUD();
+      openNote(idx, true);     // pop up the note with a 10s auto-dismiss countdown
+      return;
+    } else {
+      flash(`The ${c.label} is empty.`);
+    }
+    renderHUD();
+  } else if (hit.kind === 'door') {
+    useDoor(hit.obj);
+  }
+}
+
+function useDoor(d) {
+  if (d.needs === 'escape') {
+    if (game.inventory.has('key1') && game.inventory.has('key2') && game.inventory.has('key3')) {
+      winGame();
+    } else {
+      const have = ['key1','key2','key3'].filter(k => game.inventory.has(k)).length;
+      flash(`🔒 The final exit needs all 3 keys. You have ${have}/3.`, 3);
+    }
+    return;
+  }
+  if (d.needs && !game.inventory.has(d.needs)) {
+    flash(`🔒 ${d.label} — you need the ${ITEM_NAMES[d.needs]}.`, 3);
+    return;
+  }
+  // success
+  if (d.needs === 'crowbar') flash('🪛 You pry the door open!', 1.6);
+  player.onShelf = false;
+  game.roomIndex = d.to;
+  player.x = d.entryX; player.y = d.entryY;
+  spawnZombies();
+  buildRoom3D();
+  renderHUD();
+}
+
+// ---- Zombies ---------------------------------------------------
+let liveZombies = [];
+const ZOMBIE_RATIO = 0.6; // zombies move at 3/5 of the player's speed
+function spawnZombies() {
+  const spd = player.speed * ZOMBIE_RATIO;
+  liveZombies = room().zombies.map(z => ({ x: z.x, y: z.y, size: 28, speed: spd, dazed: 0,
+    wx: 0, wy: 0, wanderTimer: 0 }));
+}
+function zombieCanStand(nx, ny, z) {
+  const corners = [[nx, ny], [nx + z.size, ny], [nx, ny + z.size], [nx + z.size, ny + z.size]];
+  for (const [cx, cy] of corners) if (isWallAt(cx, cy)) return false;
+  const me = { x: nx, y: ny, w: z.size, h: z.size };
+  for (const obj of solidsInRoom()) if (rectsOverlap(me, obj)) return false;
+  return true;
+}
+function updateZombies() {
+  const px_ = player.x, py_ = player.y;
+  for (const z of liveZombies) {
+    // dazed zombies hold still and can't catch you
+    if (z.dazed > 0) { z.dazed--; continue; }
+    // while you're hidden on a shelf, they lose track of you and wander aimlessly
+    if (player.onShelf) {
+      if (z.wanderTimer <= 0) {
+        const ang = Math.random() * Math.PI * 2;
+        z.wx = Math.cos(ang); z.wy = Math.sin(ang);
+        z.wanderTimer = 40 + Math.floor(Math.random() * 70);
+      }
+      z.wanderTimer--;
+      const wspd = z.speed * 0.55;       // a slow, shuffling wander
+      if (zombieCanStand(z.x + z.wx * wspd, z.y, z)) z.x += z.wx * wspd; else z.wx = -z.wx;
+      if (zombieCanStand(z.x, z.y + z.wy * wspd, z)) z.y += z.wy * wspd; else z.wy = -z.wy;
+      continue;                          // no catching while you're safe up top
+    }
+    // normalized direction so diagonal movement isn't faster than straight
+    const ddx = px_ - z.x, ddy = py_ - z.y;
+    const dist = Math.hypot(ddx, ddy) || 1;
+    const vx = (ddx / dist) * z.speed, vy = (ddy / dist) * z.speed;
+    if (zombieCanStand(z.x + vx, z.y, z)) z.x += vx;
+    if (zombieCanStand(z.x, z.y + vy, z)) z.y += vy;
+    // catch check — require real contact, not just touching bounding boxes
+    const pcx = player.x + player.size / 2, pcy = player.y + player.size / 2;
+    const zcx = z.x + z.size / 2, zcy = z.y + z.size / 2;
+    if (Math.hypot(pcx - zcx, pcy - zcy) < 20) caught();
+  }
+}
+function caught() {
+  flash('😱 A zombie caught you and dragged you back!', 2.4);
+  player.x = room().start.x; player.y = room().start.y;
+  player.onShelf = false;
+  spawnZombies();
+}
+
+// ---- Update / movement -----------------------------------------
+function update() {
+  // auto-dismiss countdown for a freshly-found note
+  if (game.state === 'note' && game.noteAuto) {
+    game.noteTimer--;
+    updateNoteCountdown();
+    if (game.noteTimer <= 0) closeNote();
+  }
+  if (game.state !== 'play') return;
+  if (game.msgTimer > 0) game.msgTimer--;
+  if (player.swingCd > 0) player.swingCd--;
+  if (player.swingTimer > 0) player.swingTimer--;
+
+  // camera orbit (RuneScape-style): arrows rotate / tilt
+  if (keys['arrowleft']) camYaw -= 0.035;
+  if (keys['arrowright']) camYaw += 0.035;
+  if (keys['arrowup']) camPitch = Math.min(1.30, camPitch + 0.02);
+  if (keys['arrowdown']) camPitch = Math.max(0.45, camPitch - 0.02);
+
+  // camera-relative movement
+  if (!player.onShelf) {
+    let f = 0, s = 0;
+    if (keys['w']) f += 1;
+    if (keys['s']) f -= 1;
+    if (keys['d']) s += 1;
+    if (keys['a']) s -= 1;
+    if (f || s) {
+      const fwdX = -Math.sin(camYaw), fwdZ = -Math.cos(camYaw);
+      const rgtX =  Math.cos(camYaw), rgtZ = -Math.sin(camYaw);
+      let mx = fwdX * f + rgtX * s, mz = fwdZ * f + rgtZ * s;
+      const len = Math.hypot(mx, mz) || 1; mx /= len; mz /= len;
+      player.faceAngle = Math.atan2(mx, mz);
+      player.walkPhase += 0.3;
+      const nx = player.x + mx * player.speed;
+      const ny = player.y + mz * player.speed;
+      if (canStand(nx, player.y)) player.x = nx;
+      if (canStand(player.x, ny)) player.y = ny;
+    }
+  }
+  updateZombies();
+}
+
+// ---- Climbing --------------------------------------------------
+function toggleClimb() {
+  if (player.onShelf) { player.onShelf = false; flash('You climb down.', 1.2); return; }
+  // must be adjacent to a shelf
+  const me = { x: player.x - 8, y: player.y - 8, w: player.size + 16, h: player.size + 16 };
+  for (const sh of room().shelves) {
+    if (rectsOverlap(me, sh)) { player.onShelf = true; flash('📚 You climb up — safe for now!', 1.6); return; }
+  }
+  flash('Stand next to a bookshelf 📚 to climb.', 1.6);
+}
+
+// ---- Crowbar swing ---------------------------------------------
+const DAZE_FRAMES = 5 * 60;   // 5 seconds at 60fps
+function swing() {
+  if (!game.inventory.has('crowbar')) { flash('You need the Crowbar to fight back.', 1.6); return; }
+  if (player.onShelf) { flash("You can't swing from up on the shelf.", 1.4); return; }
+  if (player.swingCd > 0) return;       // brief cooldown so it isn't spammed
+  player.swingCd = 22; player.swingTimer = 12;
+  const pcx = player.x + player.size / 2, pcy = player.y + player.size / 2;
+  let hit = 0;
+  for (const z of liveZombies) {
+    const zcx = z.x + z.size / 2, zcy = z.y + z.size / 2;
+    if (Math.hypot(pcx - zcx, pcy - zcy) < 58) { z.dazed = DAZE_FRAMES; hit++; }
+  }
+  flash(hit ? `🪛 WHACK! Dazed ${hit} zombie${hit > 1 ? 's' : ''} for 5 seconds!`
+            : '🪛 You swing the crowbar — nothing in reach.', 1.6);
+}
+
+// ---- 3D rendering (Three.js, RuneScape-style) ------------------
+let scene, camera, renderer, worldGroup, playerGroup;
+let zombieMeshes = [];        // aligned with liveZombies
+let containerMeshes = [];     // {c, mesh, base, searchedColor}
+let doorMeshes = [];          // {d, mesh}
+let camYaw = 0, camPitch = 0.85, camDist = 360;
+let floorTex, brickTex, woodTex, bookTex;
+const WALL_H = 95, DOOR_H = 80;
+const lm = (c) => new THREE.MeshLambertMaterial({ color: c });
+
+function canvasTexture(draw, rx, ry) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  draw(c.getContext('2d'), 64);
+  const t = new THREE.CanvasTexture(c);
+  if (rx) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); }
+  return t;
+}
+function buildTextures() {
+  floorTex = canvasTexture((x, n) => {
+    x.fillStyle = '#7e8a57'; x.fillRect(0, 0, n, n);
+    for (let i = 0; i < 50; i++) { x.fillStyle = `rgba(0,0,0,${Math.random() * 0.09})`; x.fillRect(Math.random() * n, Math.random() * n, 3, 3); }
+    x.strokeStyle = 'rgba(20,30,10,0.35)'; x.lineWidth = 3; x.strokeRect(0, 0, n, n);
+  }, COLS, ROWS);
+  brickTex = canvasTexture((x, n) => {
+    x.fillStyle = '#615b50'; x.fillRect(0, 0, n, n);
+    x.strokeStyle = 'rgba(0,0,0,0.32)'; x.lineWidth = 2;
+    for (let y = 0; y <= n; y += 16) { x.beginPath(); x.moveTo(0, y); x.lineTo(n, y); x.stroke();
+      const off = ((y / 16) % 2) ? 16 : 0;
+      for (let xx = off; xx <= n; xx += 32) { x.beginPath(); x.moveTo(xx, y); x.lineTo(xx, y + 16); x.stroke(); } }
+  }, 1.5, 1.5);
+  woodTex = canvasTexture((x, n) => {
+    x.fillStyle = '#8a5a2b'; x.fillRect(0, 0, n, n);
+    x.strokeStyle = 'rgba(60,35,12,0.5)'; x.lineWidth = 2;
+    for (let i = 6; i < n; i += 12) { x.beginPath(); x.moveTo(0, i); x.lineTo(n, i + 4); x.stroke(); }
+  });
+  bookTex = canvasTexture((x, n) => {
+    x.fillStyle = '#5b3d22'; x.fillRect(0, 0, n, n);
+    const cols = ['#b23b3b', '#c9a23b', '#3b6db2', '#4a9e58', '#9e4a8e', '#c97b3b'];
+    for (let shelf = 6; shelf < n; shelf += 18) {
+      let xx = 2;
+      while (xx < n - 4) { const w = 4 + Math.random() * 5; x.fillStyle = cols[(Math.random() * cols.length) | 0];
+        x.fillRect(xx, shelf, w, 14); xx += w + 1; }
+      x.fillStyle = '#3a2614'; x.fillRect(0, shelf + 14, n, 3);
+    }
+  });
+}
+
+function textSprite(text, px = 26) {
+  const c = document.createElement('canvas'), x = c.getContext('2d');
+  const font = `bold ${px}px Segoe UI, sans-serif`; x.font = font;
+  const w = Math.ceil(x.measureText(text).width) + 18, h = px + 12;
+  c.width = w; c.height = h; x.font = font;
+  x.fillStyle = 'rgba(0,0,0,0.5)'; x.fillRect(0, 0, w, h);
+  x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.textAlign = 'center';
+  x.fillText(text, w / 2, h / 2 + 1);
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
+  spr.scale.set(w * 0.42, h * 0.42, 1);
+  return spr;
+}
+
+function makeHumanoid(skin, cloth, pants) {
+  const g = new THREE.Group();
+  const legGeo = new THREE.BoxGeometry(6, 16, 6);
+  const ll = new THREE.Mesh(legGeo, lm(pants)); ll.position.set(-4, 8, 0);
+  const rl = new THREE.Mesh(legGeo, lm(pants)); rl.position.set(4, 8, 0);
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(16, 18, 9), lm(cloth)); torso.position.set(0, 25, 0);
+  const armGeo = new THREE.BoxGeometry(5, 16, 5);
+  const la = new THREE.Mesh(armGeo, lm(cloth)); la.position.set(-10.5, 26, 0);
+  const ra = new THREE.Mesh(armGeo, lm(cloth)); ra.position.set(10.5, 26, 0);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(11, 11, 11), lm(skin)); head.position.set(0, 40, 0);
+  g.add(ll, rl, torso, la, ra, head);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  g.userData = { ll, rl, la, ra, head, torso };
+  return g;
+}
+
+// ---- Detailed furniture models --------------------------------
+function furnType(c) {
+  const l = c.label.toLowerCase();
+  if (c.safeCode) return 'safe';
+  if (l.includes('server')) return 'server';
+  if (l.includes('planter')) return 'planter';
+  if (l.includes('toolbox')) return 'toolbox';
+  if (l.includes('cabinet')) return 'cabinet';
+  if (l.includes('locker')) return 'locker';
+  if (l.includes('reading')) return 'readingdesk';
+  if (l.includes('desk')) return 'desk';
+  return 'crate';                       // box / crate / supply crate
+}
+// build a piece of furniture centred on origin in XZ, feet at y=0
+function makeFurniture(c) {
+  const g = new THREE.Group();
+  const W = c.w, D = c.h, hinges = [];
+  const box = (w, h, d, col, tex) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+      tex ? new THREE.MeshLambertMaterial({ map: tex }) : lm(col));
+    m.castShadow = true; m.receiveShadow = true; return m;
+  };
+  const at = (m, x, y, z) => { m.position.set(x, y, z); g.add(m); return m; };
+  // a hinged door: pivot group at its hinge edge, panel offset so edge sits on pivot
+  const hingedDoor = (w, h, d, col, hingeX, y, z, openVal) => {
+    const p = new THREE.Group(); p.position.set(hingeX, y, z); g.add(p);
+    const sign = hingeX <= 0 ? 1 : -1;                 // panel extends away from hinge
+    const panel = box(w, h, d, col); panel.position.x = sign * w / 2; p.add(panel);
+    hinges.push({ obj: p, axis: 'y', openVal: openVal * sign });
+    return { pivot: p, panel };
+  };
+  let H = 60;
+  const t = furnType(c);
+
+  if (t === 'crate') {
+    H = c.label.toLowerCase().includes('supply') ? 54 : 44;
+    at(box(W * 0.9, H * 0.78, D * 0.9, 0x000000, woodTex), 0, H * 0.39, 0);
+    // corner posts + rims
+    const post = (x, z) => at(box(5, H, 5, 0x6e4a22), x, H / 2, z);
+    post(W / 2 - 4, D / 2 - 4); post(-W / 2 + 4, D / 2 - 4);
+    post(W / 2 - 4, -D / 2 + 4); post(-W / 2 + 4, -D / 2 + 4);
+    at(box(W * 0.96, 5, D * 0.96, 0x6e4a22), 0, H * 0.78, 0);   // top rim
+    at(box(W * 0.96, 5, D * 0.96, 0x6e4a22), 0, 4, 0);          // bottom rim
+    // liftable lid, hinged at back (-z)
+    const lp = new THREE.Group(); lp.position.set(0, H * 0.78 + 1, -D / 2 + 4); g.add(lp);
+    const lid = box(W * 0.96, 6, D * 0.92, 0x9c6a36, woodTex); lid.position.z = D / 2 - 4; lp.add(lid);
+    hinges.push({ obj: lp, axis: 'x', openVal: -1.1 });
+  } else if (t === 'cabinet') {
+    H = 86;
+    const legs = [[W / 2 - 5, D / 2 - 5], [-W / 2 + 5, D / 2 - 5], [W / 2 - 5, -D / 2 + 5], [-W / 2 + 5, -D / 2 + 5]];
+    legs.forEach(([x, z]) => at(box(6, 10, 6, 0x4a3016), x, 5, z));
+    at(box(W * 0.92, H - 14, D * 0.92, 0x8a5a30), 0, (H - 14) / 2 + 10, 0);
+    at(box(W * 0.98, 7, D * 0.98, 0x744a26), 0, H - 3, 0);       // top
+    const dz = D / 2 - 1, dh = H - 26, dy = (H - 14) / 2 + 10;
+    const dl = hingedDoor(W * 0.43, dh, 3, 0x7d5230, -W * 0.02, dy, dz, 1.2);
+    const dr = hingedDoor(W * 0.43, dh, 3, 0x7d5230,  W * 0.02, dy, dz, 1.2);
+    at(box(3, 10, 4, 0x2a2a2a), -W * 0.06, dy, dz + 2);          // handles
+    at(box(3, 10, 4, 0x2a2a2a),  W * 0.06, dy, dz + 2);
+  } else if (t === 'locker') {
+    H = 86;
+    at(box(W * 0.9, H, D * 0.9, 0x6f7d50), 0, H / 2, 0);
+    const dz = D * 0.45, dy = H / 2;
+    hingedDoor(W * 0.82, H - 8, 3, 0x7c8a5b, -W * 0.41, dy, dz, 1.25);
+    for (let i = 0; i < 3; i++) at(box(W * 0.5, 2, 2, 0x3c4530), 0, H - 14 - i * 6, dz + 2); // vents
+    at(box(3, 14, 4, 0x2a2a2a), W * 0.3, dy, dz + 2);            // handle
+  } else if (t === 'safe') {
+    H = 62;
+    at(box(W * 0.88, H, D * 0.86, 0x6b7178), 0, H / 2, 0);
+    const dz = D * 0.44;
+    const door = hingedDoor(W * 0.74, H * 0.8, 4, 0x7c848c, -W * 0.37, H / 2, dz, 1.1);
+    const dial = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 4, 16), lm(0x2c2f33));
+    dial.rotation.x = Math.PI / 2; dial.position.set(W * 0.18, 0, 4); door.panel.add(dial);
+    const handle = box(4, 16, 4, 0x2c2f33); handle.position.set(W * 0.28, 0, 4); door.panel.add(handle);
+  } else if (t === 'server') {
+    H = 96;
+    at(box(W * 0.85, H, D * 0.85, 0x2f3a44), 0, H / 2, 0);
+    const fz = D * 0.43;
+    for (let i = 0; i < 6; i++) {
+      at(box(W * 0.7, 8, 3, 0x46535f), 0, 12 + i * 14, fz);
+      at(box(3, 3, 2, i % 2 ? 0x4ade80 : 0xff5a4d), W * 0.26, 12 + i * 14, fz + 1); // LEDs
+    }
+  } else if (t === 'desk' || t === 'readingdesk') {
+    H = 46;
+    at(box(W * 0.98, 6, D * 0.98, 0x8a5f33, woodTex), 0, H - 3, 0);          // top
+    const legs = [[W / 2 - 5, D / 2 - 5], [-W / 2 + 5, D / 2 - 5], [W / 2 - 5, -D / 2 + 5], [-W / 2 + 5, -D / 2 + 5]];
+    legs.forEach(([x, z]) => at(box(5, H - 6, 5, 0x5f3f20), x, (H - 6) / 2, z));
+    at(box(W * 0.5, 12, 3, 0x744a26), 0, H - 14, D * 0.46);                  // drawer front
+    at(box(W * 0.18, 2.5, 3, 0x2a2a2a), 0, H - 14, D * 0.46 + 2);            // drawer handle
+    if (t === 'readingdesk') {                                              // open book on top
+      at(box(16, 2, 11, 0x6d4422), 0, H + 2, 0);
+      at(box(7, 2.4, 10, 0xf2ead2), -4, H + 3.4, 0);
+      at(box(7, 2.4, 10, 0xf2ead2),  4, H + 3.4, 0);
+    }
+  } else if (t === 'toolbox') {
+    H = 32;
+    at(box(W * 0.8, H * 0.6, D * 0.8, 0xb23b2f), 0, H * 0.3, 0);
+    const lp = new THREE.Group(); lp.position.set(0, H * 0.6, -D * 0.4); g.add(lp);
+    const lid = box(W * 0.82, H * 0.3, D * 0.82, 0x962f24); lid.position.z = D * 0.4; lp.add(lid);
+    hinges.push({ obj: lp, axis: 'x', openVal: -1.0 });
+    at(box(W * 0.4, 3, 3, 0x2a2a2a), 0, H * 0.6 + H * 0.32, 0);             // handle bar
+    at(box(3, H * 0.3, 3, 0x2a2a2a), -W * 0.18, H * 0.6 + H * 0.16, 0);
+    at(box(3, H * 0.3, 3, 0x2a2a2a),  W * 0.18, H * 0.6 + H * 0.16, 0);
+  } else if (t === 'planter') {
+    H = 40;
+    const pot = new THREE.Mesh(new THREE.CylinderGeometry(W * 0.42, W * 0.32, H * 0.6, 16), lm(0xb5663b));
+    pot.castShadow = true; at(pot, 0, H * 0.3, 0);
+    const soil = new THREE.Mesh(new THREE.CylinderGeometry(W * 0.38, W * 0.38, 4, 16), lm(0x3a2a1a));
+    at(soil, 0, H * 0.6, 0);
+    for (let i = 0; i < 5; i++) {
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(7, 22, 7), lm(0x3f9e48)); leaf.castShadow = true;
+      const a = (i / 5) * Math.PI * 2;
+      at(leaf, Math.cos(a) * 6, H * 0.6 + 12, Math.sin(a) * 6).rotation.z = Math.cos(a) * 0.3;
+    }
+  }
+  // keep only one shadow caster per piece (cheap for software WebGL); details still receive shadow
+  let big = null, bigV = 0;
+  g.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = false; o.receiveShadow = true;
+    const p = o.geometry.parameters || {};
+    const v = (p.width || (p.radiusTop || p.radius || 1) * 2) * (p.height || 1) * (p.depth || (p.radius || 1) * 2);
+    if (v > bigV) { bigV = v; big = o; }
+  });
+  if (big) big.castShadow = true;
+  g.userData = { hinges, height: H };
+  return g;
+}
+
+function heightFor(label) {
+  const l = label.toLowerCase();
+  if (l.includes('server')) return 96;
+  if (l.includes('cabinet') || l.includes('locker')) return 86;
+  if (l.includes('safe')) return 62;
+  if (l.includes('supply')) return 52;
+  if (l.includes('toolbox')) return 32;
+  if (l.includes('planter')) return 34;
+  if (l.includes('desk')) return 46;
+  return 44; // box / crate
+}
+function colorFor(c) {
+  const l = c.label.toLowerCase();
+  if (c.safeCode) return 0x707883;
+  if (l.includes('server')) return 0x3a4854;
+  if (l.includes('planter')) return 0x4a7a40;
+  if (c.note) return 0x9c7b46;            // filing / journal
+  if (l.includes('cabinet') || l.includes('locker')) return 0x7d5230;
+  if (l.includes('desk')) return 0x8a5f33;
+  return 0xb5793b;                          // crate / box / supply
+}
+function doorColor(d, locked) {
+  if (d.needs === 'escape') return 0x2e9e44;
+  return locked ? 0x8a3b2b : 0x3d7a3d;
+}
+function isLocked(d) {
+  if (!d.needs) return false;
+  if (d.needs === 'escape') return !(game.inventory.has('key1') && game.inventory.has('key2') && game.inventory.has('key3'));
+  return !game.inventory.has(d.needs);
+}
+
+function initThree() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x728aa6);
+  scene.fog = new THREE.Fog(0x728aa6, 800, 1600);
+  camera = new THREE.PerspectiveCamera(55, 800 / 600, 0.5, 6000);
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(800, 600);
+  renderer.setPixelRatio(1);                 // keep fill-rate low (software-WebGL friendly)
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  document.getElementById('three-mount').appendChild(renderer.domElement);
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+  scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x55502f, 0.55));
+  const sun = new THREE.DirectionalLight(0xfff1d4, 0.85);
+  sun.position.set(280, 620, 180); sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  Object.assign(sun.shadow.camera, { left: -550, right: 550, top: 500, bottom: -500, near: 1, far: 1800 });
+  scene.add(sun);
+
+  buildTextures();
+  worldGroup = new THREE.Group(); scene.add(worldGroup);
+  playerGroup = makeHumanoid(0xe0ac69, 0x355e8a, 0x2c3038); scene.add(playerGroup);
+}
+
+function clearGroup(g) {
+  while (g.children.length) {
+    const o = g.children.pop();
+    o.traverse(n => { if (n.geometry) n.geometry.dispose(); });
+  }
+}
+
+function buildRoom3D() {
+  if (!worldGroup) return;
+  clearGroup(worldGroup);
+  zombieMeshes.forEach(m => scene.remove(m)); zombieMeshes = [];
+  containerMeshes = []; doorMeshes = [];
+  const rm = room();
+
+  // floor
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(COLS * TILE, ROWS * TILE),
+    new THREE.MeshLambertMaterial({ map: floorTex }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(COLS * TILE / 2, 0, ROWS * TILE / 2);
+  floor.receiveShadow = true;
+  worldGroup.add(floor);
+
+  // walls
+  const wallMat = new THREE.MeshLambertMaterial({ map: brickTex });
+  const wallGeo = new THREE.BoxGeometry(TILE, WALL_H, TILE);
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    if (rm.grid[r][c] === 1) {
+      const w = new THREE.Mesh(wallGeo, wallMat);
+      w.position.set(c * TILE + TILE / 2, WALL_H / 2, r * TILE + TILE / 2);
+      w.castShadow = true; w.receiveShadow = true;
+      worldGroup.add(w);
+    }
+  }
+
+  // doors (thin panels filling the carved gap)
+  for (const d of rm.doors) {
+    const vertical = d.w < d.h;        // vertical door = thin in x
+    const geo = vertical ? new THREE.BoxGeometry(14, DOOR_H, d.h) : new THREE.BoxGeometry(d.w, DOOR_H, 14);
+    const mesh = new THREE.Mesh(geo, lm(doorColor(d, isLocked(d))));
+    mesh.position.set(d.x + d.w / 2, DOOR_H / 2, d.y + d.h / 2);
+    mesh.castShadow = true;
+    worldGroup.add(mesh);
+    const lab = textSprite(d.label, 22);
+    lab.position.set(d.x + d.w / 2, DOOR_H + 22, d.y + d.h / 2);
+    worldGroup.add(lab);
+    doorMeshes.push({ d, mesh });
+  }
+
+  // containers — detailed furniture models
+  for (const c of rm.containers) {
+    const g = makeFurniture(c);
+    g.position.set(c.x + c.w / 2, 0, c.y + c.h / 2);
+    worldGroup.add(g);
+    const topY = g.userData.height || 60;
+    const lab = textSprite((c.safeCode ? '🔐 ' : c.note ? '📄 ' : '') + c.label, 20);
+    lab.position.set(c.x + c.w / 2, topY + 22, c.y + c.h / 2);
+    worldGroup.add(lab);
+    const check = textSprite('✓ opened', 17); check.visible = false;
+    check.position.set(c.x + c.w / 2, topY + 44, c.y + c.h / 2);
+    worldGroup.add(check);
+    containerMeshes.push({ c, group: g, check });
+  }
+
+  // shelves — proper bookcases. These are thin in X and long in Z, so the BIG visible
+  // faces are the ±X sides: leave those open so the books show, and only frame the top,
+  // bottom and the two short Z-ends (the old version covered the books with side panels).
+  for (const sh of rm.shelves) {
+    const H = 102, g = new THREE.Group();
+    const bx = (w, h, d, col, tex, x, y, z, cast) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+        tex ? new THREE.MeshLambertMaterial({ map: tex }) : lm(col));
+      m.castShadow = !!cast; m.receiveShadow = true; m.position.set(x, y, z); g.add(m);
+    };
+    const frame = 0x6b4a2a;
+    bx(sh.w, H - 14, sh.h - 12, 0, bookTex, 0, H / 2, 0, true);     // book-filled interior (faces ±X)
+    bx(sh.w + 1, 6, sh.h, frame, null, 0, H - 3, 0);               // top
+    bx(sh.w + 1, 6, sh.h, frame, null, 0, 3, 0);                   // bottom
+    bx(sh.w + 1, H, 6, frame, null, 0, H / 2, -sh.h / 2 + 3);       // back end cap
+    bx(sh.w + 1, H, 6, frame, null, 0, H / 2, sh.h / 2 - 3);        // front end cap
+    for (let y = H * 0.33; y < H - 6; y += H * 0.33)               // shelf edges between rows
+      bx(sh.w + 1, 4, sh.h - 10, frame, null, 0, y, 0);
+    g.position.set(sh.x + sh.w / 2, 0, sh.y + sh.h / 2);
+    worldGroup.add(g);
+  }
+
+  // zombies
+  for (const z of liveZombies) {
+    const g = makeHumanoid(0x73ad55, 0x44512f, 0x3a3f25);
+    g.userData.la.rotation.x = -1.2; g.userData.ra.rotation.x = -1.2;  // arms out
+    const stars = textSprite('💫', 22); stars.position.set(0, 52, 0); stars.visible = false;
+    g.add(stars); g.userData.stars = stars;
+    g.userData.face = 0; g.userData.px = z.x; g.userData.pz = z.y;
+    scene.add(g); zombieMeshes.push(g);
+  }
+}
+
+function syncWorld() {
+  if (!playerGroup) return;
+  // player
+  const pLift = player.onShelf ? 100 : 0;
+  playerGroup.position.set(player.x + player.size / 2, pLift, player.y + player.size / 2);
+  playerGroup.rotation.y = player.faceAngle;
+  const moving = (keys['w'] || keys['a'] || keys['s'] || keys['d']) && !player.onShelf;
+  const sw = moving ? Math.sin(player.walkPhase) * 0.6 : 0;
+  const pu = playerGroup.userData;
+  pu.ll.rotation.x = sw; pu.rl.rotation.x = -sw; pu.la.rotation.x = -sw; pu.ra.rotation.x = sw;
+  // crowbar swing: raise right arm briefly
+  if (player.swingTimer > 0) pu.ra.rotation.x = -2.2 * (player.swingTimer / 12);
+
+  // zombies
+  for (let i = 0; i < zombieMeshes.length; i++) {
+    const g = zombieMeshes[i], z = liveZombies[i]; if (!z) continue;
+    g.position.set(z.x + z.size / 2, 0, z.y + z.size / 2);
+    const dx = z.x - g.userData.px, dz = z.y - g.userData.pz;
+    if (Math.hypot(dx, dz) > 0.3) g.userData.face = Math.atan2(dx, dz);
+    g.userData.px = z.x; g.userData.pz = z.y;
+    g.rotation.y = g.userData.face;
+    g.rotation.z = z.dazed > 0 ? Math.sin(Date.now() / 120) * 0.25 : 0;
+    g.userData.stars.visible = z.dazed > 0;
+  }
+
+  // container searched state: pop lid/door open + show "opened" tag
+  for (const cm of containerMeshes) {
+    cm.check.visible = cm.c.searched;
+    const hs = cm.group.userData.hinges || [];
+    for (const hg of hs) {
+      const target = cm.c.searched ? hg.openVal : 0;
+      hg.obj.rotation[hg.axis] += (target - hg.obj.rotation[hg.axis]) * 0.18;
+    }
+  }
+  // door lock colour
+  for (const dm of doorMeshes) dm.mesh.material.color.setHex(doorColor(dm.d, isLocked(dm.d)));
+
+  // HUD overlays (message + interaction prompt)
+  const msgEl = document.getElementById('msg');
+  if (game.msgTimer > 0 && game.message) { msgEl.textContent = game.message; msgEl.classList.remove('hidden'); }
+  else msgEl.classList.add('hidden');
+
+  const promptEl = document.getElementById('prompt3d');
+  const hit = game.state === 'play' ? nearestInteractable() : null;
+  if (hit) {
+    let txt;
+    if (hit.kind === 'container') {
+      const c = hit.obj;
+      txt = c.safeCode && !c.searched ? '[E] Try the safe' : c.searched ? '[E] (empty)' : '[E] Search ' + c.label;
+    } else txt = '[E] ' + hit.obj.label;
+    promptEl.textContent = txt; promptEl.classList.remove('hidden');
+  } else promptEl.classList.add('hidden');
+}
+
+function updateCamera() {
+  const tx = player.x + player.size / 2, tz = player.y + player.size / 2;
+  const ty = 30 + (player.onShelf ? 90 : 0);
+  const horiz = Math.cos(camPitch) * camDist, h = Math.sin(camPitch) * camDist;
+  camera.position.set(tx + Math.sin(camYaw) * horiz, ty + h, tz + Math.cos(camYaw) * horiz);
+  camera.lookAt(tx, ty, tz);
+}
+
+function render3D() {
+  if (!renderer) return;
+  syncWorld();
+  updateCamera();
+  renderer.render(scene, camera);
+}
+
+// ---- HUD --------------------------------------------------------
+// Custom crowbar icon (angled steel bar with a goose-neck hooked claw) — the 🪛
+// emoji is actually a screwdriver, so we draw a real pry bar instead.
+const CROWBAR_SVG = `<svg viewBox="0 0 32 32" width="24" height="24" xmlns="http://www.w3.org/2000/svg">
+  <g fill="none" stroke="#b3bcc8" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 28 L22 11"/>
+    <path d="M22 11 q4.5 -6 8.5 -2.5 q2.5 2.5 -0.5 6"/>
+  </g>
+  <path d="M8 28 l-3.5 2.3" stroke="#b3bcc8" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M30.5 9 l-3 -1.2" stroke="#0d1117" stroke-width="2"/>
+  <path d="M8.5 27.5 L21.5 11" stroke="#dfe5ec" stroke-width="1.4" stroke-linecap="round"/>
+</svg>`;
+
+function renderHUD() {
+  document.getElementById('room-name').textContent = room().name;
+  const inv = document.getElementById('inventory');
+  const items = [
+    { id: 'key1', icon: '🔑' }, { id: 'key2', icon: '🔑' },
+    { id: 'key3', icon: '🔑' }, { id: 'crowbar', svg: CROWBAR_SVG },
+  ];
+  inv.innerHTML = '';
+  for (const it of items) {
+    const has = game.inventory.has(it.id);
+    const div = document.createElement('div');
+    div.className = 'slot' + (has ? '' : ' empty');
+    if (has && it.svg) div.innerHTML = it.svg;
+    else div.textContent = has ? it.icon : '·';
+    div.title = ITEM_NAMES[it.id];
+    inv.appendChild(div);
+  }
+  // collected notes — clickable chips you can re-read anytime
+  if (game.notes.length) {
+    const sep = document.createElement('div');
+    sep.className = 'sep';
+    inv.appendChild(sep);
+    game.notes.forEach((n, i) => {
+      const div = document.createElement('div');
+      div.className = 'slot note-chip';
+      div.textContent = '📝';
+      div.title = 'Read note: ' + n.label;
+      div.onclick = () => openNote(i);
+      inv.appendChild(div);
+    });
+  }
+}
+
+// ---- Note reader -----------------------------------------------
+const NOTE_AUTO_FRAMES = 10 * 60;   // 10 seconds
+function openNote(i, auto) {
+  const n = game.notes[i];
+  if (!n) return;
+  game.state = 'note';
+  game.noteAuto = !!auto;
+  game.noteTimer = NOTE_AUTO_FRAMES;
+  document.getElementById('note-title').textContent = '📝 ' + n.label;
+  document.getElementById('note-body').textContent = n.text;
+  updateNoteCountdown();
+  document.getElementById('note-screen').classList.remove('hidden');
+}
+function updateNoteCountdown() {
+  const el = document.getElementById('note-count');
+  if (game.noteAuto) {
+    el.textContent = `Closing in ${Math.ceil(game.noteTimer / 60)}s  —  press Space to dismiss`;
+    el.style.display = '';
+  } else {
+    el.style.display = 'none';
+  }
+}
+function closeNote() {
+  game.state = 'play';
+  game.noteAuto = false;
+  document.getElementById('note-screen').classList.add('hidden');
+}
+
+// ---- Keypad puzzle ---------------------------------------------
+let keypadEntry = '';
+function openKeypad(safe) {
+  game.state = 'keypad'; game.activeSafe = safe; keypadEntry = '';
+  document.getElementById('keypad-msg').textContent = '';
+  updateKeypadDisplay();
+  document.getElementById('keypad-screen').classList.remove('hidden');
+}
+function closeKeypad() {
+  game.state = 'play'; game.activeSafe = null;
+  document.getElementById('keypad-screen').classList.add('hidden');
+}
+function updateKeypadDisplay() {
+  const d = (keypadEntry + '   ').slice(0, 3).split('').map(c => c === ' ' ? '–' : c).join(' ');
+  document.getElementById('keypad-display').textContent = d;
+}
+function keypadPress(n) {
+  if (keypadEntry.length < 3) keypadEntry += n;
+  updateKeypadDisplay();
+  if (keypadEntry.length === 3) {
+    const safe = game.activeSafe;
+    if (keypadEntry === safe.safeCode) {
+      safe.searched = true;
+      game.inventory.add(safe.gives);
+      renderHUD();
+      document.getElementById('keypad-msg').textContent = '✅ Unlocked!';
+      setTimeout(() => { closeKeypad(); flash(`🎉 You found the ${ITEM_NAMES[safe.gives]}!`, 3); }, 700);
+    } else {
+      document.getElementById('keypad-msg').textContent = '❌ Wrong code. Try again.';
+      keypadEntry = '';
+      setTimeout(updateKeypadDisplay, 600);
+    }
+  }
+}
+
+// build keypad buttons
+(function () {
+  const pad = document.getElementById('keypad-pad');
+  ['1','2','3','4','5','6','7','8','9','⌫','0','OK'].forEach(k => {
+    const b = document.createElement('button');
+    b.textContent = k;
+    b.onclick = () => {
+      if (k === '⌫') { keypadEntry = keypadEntry.slice(0, -1); updateKeypadDisplay(); }
+      else if (k === 'OK') { /* auto-checks at 3 digits */ }
+      else keypadPress(k);
+    };
+    pad.appendChild(b);
+  });
+})();
+
+// ---- Win / restart ---------------------------------------------
+function winGame() {
+  game.state = 'win';
+  document.getElementById('win-screen').classList.remove('hidden');
+}
+function restart() {
+  ROOMS = buildRooms();
+  game.roomIndex = 0;
+  game.inventory = new Set();
+  game.notes = [];
+  game.message = ''; game.msgTimer = 0;
+  player.onShelf = false;
+  player.x = room().start.x; player.y = room().start.y;
+  camYaw = 0; camPitch = 0.85;
+  spawnZombies();
+  buildRoom3D();
+  renderHUD();
+  game.state = 'play';
+}
+
+// ---- Input ------------------------------------------------------
+window.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  // Note reader: Space / Esc / E dismisses it.
+  if (game.state === 'note') {
+    if (k === ' ' || k === 'escape' || k === 'e') { closeNote(); e.preventDefault(); }
+    return;
+  }
+  // Keypad mode: let the player type the code on the keyboard, too.
+  if (game.state === 'keypad') {
+    if (/^[0-9]$/.test(e.key)) { keypadPress(e.key); e.preventDefault(); }
+    else if (k === 'backspace') { keypadEntry = keypadEntry.slice(0, -1); updateKeypadDisplay(); e.preventDefault(); }
+    else if (k === 'escape') { closeKeypad(); e.preventDefault(); }
+    return;
+  }
+  if (['arrowup','arrowdown','arrowleft','arrowright',' '].includes(k)) e.preventDefault();
+  keys[k] = true;
+  if (game.state !== 'play') return;
+  if (k === 'e') interact();
+  if (k === ' ') toggleClimb();
+  if (k === 'f') swing();
+});
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+document.getElementById('start-btn').onclick = () => {
+  document.getElementById('start-screen').classList.add('hidden');
+  restart();
+};
+document.getElementById('win-btn').onclick = () => {
+  document.getElementById('win-screen').classList.add('hidden');
+  restart();
+};
+document.getElementById('keypad-close').onclick = closeKeypad;
+document.getElementById('note-close').onclick = closeNote;
+
+// ---- Main loop --------------------------------------------------
+function loop() {
+  update();
+  render3D();
+  requestAnimationFrame(loop);
+}
+
+// expose for debugging / preview testing
+Object.assign(window, { game, player, room, ROOMS,
+  interact, openNote, closeNote, openKeypad, keypadPress, closeKeypad, spawnZombies,
+  updateZombies, update, restart, swing, renderHUD, buildRooms, buildRoom3D, px, TILE });
+Object.defineProperty(window, 'liveZombies', { get: () => liveZombies });
+Object.defineProperty(window, 'camYaw', { get: () => camYaw, set: v => { camYaw = v; } });
+Object.defineProperty(window, 'camPitch', { get: () => camPitch, set: v => { camPitch = v; } });
+window.__three = () => ({ renderer, scene, camera, worldGroup });
+
+initThree();
+spawnZombies();
+buildRoom3D();
+renderHUD();
+loop();
+</script>
+</body>
+</html>
